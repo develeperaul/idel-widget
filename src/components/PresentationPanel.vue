@@ -1,56 +1,89 @@
 <script setup>
 import { reactive, computed, ref, watch, onUnmounted, nextTick } from 'vue';
 import { send } from '../bridge.js';
+import { getLayoutScale } from '../layout.js';
 import LocationPanel from './LocationPanel.vue';
 import ProjectPanel from './ProjectPanel.vue';
 import ProjectDescription from './ProjectDescription.vue';
-import { projectTargets, defaultProjectTarget } from '../data/project.js';
-import { defaultCategories, presentationChapters } from '../data/location.js';
-import { detailChapters, defaultChapterTargets, isChapterTarget, objectChapterIds } from '../data/chapters.js';
 import { useApartments } from '../composables/useApartments.js';
 import { usePresentationContent } from '../composables/usePresentationContent.js';
 import ApartmentFilters from './ApartmentFilters.vue';
+import ApartmentNumberSearch from './ApartmentNumberSearch.vue';
 import ApartmentCard from './ApartmentCard.vue';
 import ApartmentDetails from './ApartmentDetails.vue';
 import ApartmentSceneControls from './ApartmentSceneControls.vue';
 import ApartmentWindowView from './ApartmentWindowView.vue';
+import ApartmentFloors from './ApartmentFloors.vue';
+import ApartmentRightStack from './ApartmentRightStack.vue';
+import VerticalSelector from './VerticalSelector.vue';
+import { getFourBrowserProfile } from '../fourBrowsers.js';
 import SavedPanel from './SavedPanel.vue';
 import SessionExitButton from './SessionExitButton.vue';
 import GalleryPanel from './GalleryPanel.vue';
 import { apartmentTitle, mediaUrl, priceText } from '../api/catalog.js';
-const props = defineProps({ panel: { type: String, default: 'full' }, preview: Boolean, endSession: Function });
+const props = defineProps({ panel: { type: String, default: 'full' }, group: { type: String, default: '' }, browserPanel: String, initialView: { type: String, default: '' }, preview: Boolean, endSession: Function });
+const profile = getFourBrowserProfile(props.browserPanel);
+const owns = area => !profile || profile.areas.includes(area);
+let applyingGroupState = false;
+let groupStateQueue = Promise.resolve();
 const root = ref(null);
 const apartments = useApartments();
 const apartmentState = apartments.state, hasApartmentSession = apartments.hasSession;
-const state = reactive({ minutes: 988, season: 'summer', weather: 'clear', hidden: false, view: props.panel === 'navigation' ? 'location' : props.panel === 'description' ? 'project' : ['saved','gallery'].includes(props.panel) ? props.panel : 'home', categories: defaultCategories(), projectTarget: defaultProjectTarget, chapterTargets: defaultChapterTargets() });
+const sceneParts = computed(() => {
+  if (profile) return props.group === 'navigation' ? ['sections'] : ['list'];
+  const parts = ['list', 'sections', 'status', 'exit'];
+  if (!apartmentState.filters.section) parts.push('floors');
+  return parts;
+});
+const state = reactive({ minutes: 988, season: 'summer', weather: 'clear', hidden: false, view: ['saved','gallery'].includes(props.panel) ? props.panel : props.initialView || 'home', categories: [], categoryChapter: null, chapterTargets: {} });
 watch(() => state.view, () => {
-  state.projectTarget = null;
-  for (const chapter of objectChapterIds) state.chapterTargets[chapter] = null;
+  for (const chapter of Object.keys(state.chapterTargets)) state.chapterTargets[chapter] = null;
 }, { flush: 'sync' });
 const previousView = ref('home');
-const suppliedDescription = reactive({ title: '', description: [], room: null, target: null });
+const suppliedDescription = reactive({ title: '', description: [], room: null, target: null, view: null, interior: false });
 let externalSelection = 0;
 let cameraSelection = 0;
 const windowViewIndex = ref(null);
 watch(() => apartmentState.selectedId, (id, previous) => { if (id !== previous) windowViewIndex.value = null; });
 const exitOpen = ref(false);
+const numberSearchOpen = ref(false);
+const canHostNumberSearch = !profile && ['full', 'session'].includes(props.panel) || props.group === 'fullscreen';
 const exitError = ref('');
 const notices = ref([]);
+const floorSelectorHidden = ref(false);
+watch(() => apartmentState.mode, mode => {
+  if (mode === 'floors') floorSelectorHidden.value = false;
+});
+watch(() => apartmentState.filters.section, (section, previous) => {
+  if (section !== previous) floorSelectorHidden.value = false;
+});
 const noticeTimers = new Map();
 let noticeSequence = 0;
 let screenshotFlight = null;
 let screenshotFlightToken = 0;
-const { content: presentationContent, load: loadPresentationContent, chapterIndex, loadChapters } = usePresentationContent(() => state.view, { loadChapterIndex: props.panel === 'navigation', enabled: props.panel !== 'description' });
+const { content: presentationContent, load: loadPresentationContent, chapterIndex, loadChapters } = usePresentationContent(() => state.view, { loadChapterIndex: owns('navigation') && props.panel !== 'description', enabled: profile ? props.group === 'navigation' : props.panel !== 'description' });
 const detailChapter = computed(() => {
-  const chapter = detailChapters[state.view];
+  const chapter = chapterIndex.items.find(item => item.chapter === state.view);
   if (!chapter) return null;
-  const entries = presentationContent[state.view]?.items;
-  return { ...chapter, targets: entries
-    ? entries.map(item => ({ id: item.target, backendId: item.id, sceneObjectKey: item.sceneObjectKey, cameraCoordinates: item.cameraCoordinates, label: item.name, room: item.roomLabel || null, description: item.description }))
-    : [] };
+  const data = presentationContent[state.view];
+  return { ...chapter, targets: (data?.items || []).map(item => ({ id: item.target, backendId: item.id, category: item.category || null, sceneObjectKey: item.sceneObjectKey, cameraCoordinates: item.cameraCoordinates, label: item.name, room: item.roomLabel || null, description: item.description })), categories: data?.categories || [] };
 });
-const selectedTargetId = computed(() => state.view === 'project' ? state.projectTarget : state.chapterTargets[state.view]);
-const selectedProjectTarget = computed(() => detailChapter.value?.targets.find(item => item.id === selectedTargetId.value) || { label: selectedTargetId.value || 'Объект', description: [] });
+const selectedTargetId = computed(() => state.chapterTargets[state.view] || null);
+const selectedProjectTarget = computed(() => detailChapter.value?.targets.find(item => item.id === selectedTargetId.value) || { label: detailChapter.value?.name || '', description: detailChapter.value?.description || [] });
+const isInteriorChapter = computed(() => props.group === 'left'
+  ? suppliedDescription.view === state.view && suppliedDescription.interior
+  : state.view === 'entrance' || /моп|холл|места общего пользования/i.test(`${detailChapter.value?.name || ''} ${Array.isArray(detailChapter.value?.description) ? detailChapter.value.description.join(' ') : detailChapter.value?.description || ''}`));
+const interiorTarget = computed(() => props.group === 'left' ? suppliedDescription.target : selectedTargetId.value);
+const interiorViewIndex = ref(2);
+const interiorSelectorHidden = ref(false);
+const interiorViewOptions = [3, 2, 1].map(value => ({ value, label: value }));
+watch(() => [state.view, selectedTargetId.value, suppliedDescription.view, suppliedDescription.target], () => { interiorViewIndex.value = 2; });
+watch(() => chapterIndex.items.map(item => item.chapter).join('|'), async () => {
+  if (chapterIndex.items.some(item => item.chapter === state.view)) return;
+  // Loading data.response must not be treated as a user selection. In particular,
+  // do not select the first chapter here: selectChapter() emits the camera command.
+  if (state.view !== 'home' && !['apartments','saved','gallery'].includes(state.view)) state.view = 'home';
+});
 const descriptionTarget = computed(() => ({label:suppliedDescription.title,description:suppliedDescription.description,room:suppliedDescription.room}));
 const clock = computed(() => String(Math.floor(state.minutes / 60)).padStart(2, '0') + ':' + String(state.minutes % 60).padStart(2, '0'));
 const visibilityLabel = computed(() => state.hidden ? 'Показать интерфейс' : 'Скрыть интерфейс');
@@ -78,9 +111,14 @@ function animateScreenshotToSaved(shot) {
     const compact = props.panel === 'toolbar';
     const width = compact ? 118 : 180;
     const height = width * 9 / 16;
-    const cameraRect = camera.getBoundingClientRect();
-    const heartRect = heart.getBoundingClientRect();
-    const left = Math.max(4, Math.min(window.innerWidth - width - 4, cameraRect.left + cameraRect.width / 2 - width / 2));
+    const scale = getLayoutScale();
+    const logicalRect = element => {
+      const rect = element.getBoundingClientRect();
+      return { left: rect.left / scale, top: rect.top / scale, width: rect.width / scale, height: rect.height / scale };
+    };
+    const cameraRect = logicalRect(camera);
+    const heartRect = logicalRect(heart);
+    const left = Math.max(4, Math.min(window.innerWidth / scale - width - 4, cameraRect.left + cameraRect.width / 2 - width / 2));
     const top = compact ? 2 : Math.max(8, cameraRect.top - height - 18);
     const dx = heartRect.left + heartRect.width / 2 - left - width / 2;
     const dy = heartRect.top + heartRect.height / 2 - top - height / 2;
@@ -135,7 +173,7 @@ function action(method) {
   }
   if (method === 'scene.screenshot') { apartments.capture(); return; }
   if (['ui.info','scene.home'].includes(method)) { apartments.close(); windowViewIndex.value = null; }
-  if (method === 'ui.info') state.view = state.view === 'home' ? 'location' : 'home';
+  if (method === 'ui.info') state.view = state.view === 'home' ? (chapterIndex.items[0]?.chapter || 'home') : 'home';
   if (method === 'scene.home') state.view = 'home';
   if (['ui.info','scene.home'].includes(method)) sendNavigationState();
   if (method === 'ui.toggleVisibility') { state.hidden = !state.hidden; send(method, {visible: !state.hidden}); }
@@ -143,8 +181,23 @@ function action(method) {
 }
 function closeApartments() { apartments.close(); windowViewIndex.value = null; state.view = 'home'; }
 function closeSaved() {
-  if (['saved','gallery'].includes(props.panel)) send('ui.panel.close', { panel: props.panel });
+  if (props.group === 'center' || ['saved','gallery'].includes(props.panel)) send('ui.panel.close', { panel: props.browserPanel || props.panel, view: state.view });
   state.view = previousView.value;
+}
+function requestGroupExit() { send('ui.overlay.open', { view: 'exit' }); }
+function openNumberSearch() {
+  if (canHostNumberSearch) numberSearchOpen.value = true;
+}
+function closeNumberSearch() {
+  if (!numberSearchOpen.value) return;
+  numberSearchOpen.value = false;
+  send('ui.apartments.search.close');
+}
+async function selectNumberResult(item, action) {
+  numberSearchOpen.value = false;
+  state.view = 'apartments';
+  await apartments.open(false);
+  if (state.view === 'apartments') await listApartmentAction(item, action);
 }
 async function finishSession(save) {
   exitError.value = '';
@@ -152,7 +205,7 @@ async function finishSession(save) {
   else exitError.value = 'Не удалось сохранить материалы на этом устройстве. Сессия осталась открытой.';
 }
 async function openSavedApartment(id) {
-  if (props.panel === 'saved') { send('ui.saved.openApartment', { id }); return; }
+  if (props.panel === 'saved' || props.group === 'center') { send('ui.saved.openApartment', { id }); return; }
   state.view = 'apartments';
   await apartments.open();
   if (await apartments.select({ id }, true)) await apartments.details();
@@ -197,9 +250,32 @@ function panWindowView(direction) {
   send('scene.apartment.window.pan', { id: apartmentState.selectedId, viewIndex: windowViewIndex.value, direction });
 }
 function retryApartments() { apartments.loadMetadata().catch(() => {}); apartments.refresh(); }
+async function setLeftFilters(value) {
+  if (value && Object.prototype.hasOwnProperty.call(value, 'section')) floorSelectorHidden.value = false;
+  await apartments.setFilters(value);
+}
+function setLeftFloor(floor) {
+  if (props.group === 'left') apartments.setMode('floors');
+  apartments.setFloor(floor);
+}
+function setLeftMode(mode) {
+  if (mode === 'floors') floorSelectorHidden.value = false;
+  apartments.setMode(mode);
+}
+function closeFloorSelector() {
+  apartments.clearFloor();
+  apartments.setMode('facade');
+  floorSelectorHidden.value = true;
+}
 function sendNavigationState() {
   if (!['navigation','toolbar'].includes(props.panel)) return;
-  send('ui.presentation.state', { view: state.view, categories: [...state.categories], projectTarget: state.projectTarget, chapterTargets: { ...state.chapterTargets } });
+  send('ui.presentation.state', { view: state.view, categories: [...state.categories], chapterTargets: { ...state.chapterTargets } });
+}
+function infrastructureItems() {
+  if (state.view !== 'LOC' || !state.categories.length) return [];
+  return detailChapter.value?.targets
+    .filter(item => state.categories.includes(item.category) && typeof item.cameraCoordinates === 'string' && item.cameraCoordinates.trim())
+    .map(item => ({ id: item.backendId, target: item.id, category: item.category, cameraCoordinates: item.cameraCoordinates, sceneObjectKey: item.sceneObjectKey || null })) || [];
 }
 function requestPresentationCamera(scope, item) {
   if (props.panel !== 'navigation' || typeof item?.cameraCoordinates !== 'string' || !item.cameraCoordinates.trim()) return;
@@ -207,146 +283,211 @@ function requestPresentationCamera(scope, item) {
 }
 function descriptionPayload(item) {
   const description=Array.isArray(item?.description)?item.description.filter(x=>typeof x==='string'&&x.trim()):[];
-  return {title:item?.label||'',description,room:item?.room||null,visible:description.length>0,view:state.view,target:selectedTargetId.value||null};
+  return {title:item?.label||'',description,room:item?.room||null,visible:description.length>0,view:state.view,target:selectedTargetId.value||null,interior:isInteriorChapter.value};
 }
 function sendSelectedDescription(item) {
   if (props.panel === 'navigation') send('ui.presentation.description', descriptionPayload(item));
 }
 async function selectPresentationObject({chapter,target,id}={}) {
-  if(props.panel!=='navigation'||!detailChapters[chapter]||(typeof target!=='string'&&!Number.isSafeInteger(id)))return false;
+  if(!['navigation','full'].includes(props.panel)||!owns('navigation')||(typeof target!=='string'&&!Number.isSafeInteger(id)))return false;
   const selection=++externalSelection;
+  await loadChapters();
+  if(selection!==externalSelection||!chapterIndex.items.some(item=>item.chapter===chapter))return false;
   await loadPresentationContent(chapter);
   if(selection!==externalSelection)return false;
   const item=presentationContent[chapter]?.items?.find(item=>typeof target==='string'?item.target===target:item.id===id);
   if(!item)return false;
   target=item.target;
+  const keepLocationCategories = state.view === 'LOC' && chapter === 'LOC';
   state.view=chapter;
-  if(chapter==='project')state.projectTarget=target;else state.chapterTargets[chapter]=target;
+  state.chapterTargets[chapter]=target;
+  interiorSelectorHidden.value = false;
+  state.categoryChapter=chapter;
+  if (!keepLocationCategories) state.categories=[];
   cameraSelection++;
   sendNavigationState();sendSelectedDescription(selectedProjectTarget.value);
+  await nextTick();
+  if (selection === externalSelection) {
+    const button = [...(root.value?.querySelectorAll('[data-chapter-target]') || [])]
+      .find(element => element.dataset.chapterTarget === target);
+    button?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
   return true;
 }
 function toggleCategory(id) {
+  if (!detailChapter.value?.categories.some(category => category.id === id)) return;
   state.categories = state.categories.includes(id) ? state.categories.filter(value => value !== id) : [...state.categories, id];
-  send('scene.setInfrastructure', { categories: [...state.categories] });
+  sendInfrastructureSelection();
   sendNavigationState();
 }
-async function selectChapter(chapter) {
-  if (!presentationChapters.some(item => item.id === chapter && item.available) || state.view === chapter) return;
+function sendInfrastructureSelection() {
+  const items = infrastructureItems();
+  send('scene.setInfrastructure', {
+    categories: [...state.categories],
+    cameraCoordinates: items.map(item => item.cameraCoordinates).join('|'),
+  });
+}
+async function selectChapter(chapter, force = false) {
+  await loadChapters();
+  const chapterData = chapterIndex.items.find(item => item.chapter === chapter);
+  if (!chapterData || (!force && state.view === chapter)) return;
   apartments.close();
   state.view = chapter;
+  await loadPresentationContent(chapter);
+  const categories = presentationContent[chapter]?.categories || [];
+  state.categoryChapter = chapter;
+  // INFO categories start unselected. The user explicitly enables them one by one.
+  state.categories = [];
   externalSelection++;
   const selection = ++cameraSelection;
   send('ui.selectChapter', { chapter });
+  if (chapter === 'LOC' && props.panel === 'navigation') sendInfrastructureSelection();
   sendNavigationState();
   sendSelectedDescription(null);
   if (props.panel === 'navigation') {
-    await loadChapters();
-    if (state.view === chapter && selection === cameraSelection) requestPresentationCamera('chapter', chapterIndex.items.find(item => item.chapter === chapter));
+    if (state.view === chapter && selection === cameraSelection) requestPresentationCamera('chapter', chapterData);
   }
   await nextTick();
   root.value.querySelector(`[data-chapter="${chapter}"]`)?.focus();
 }
+function openNavigation() {
+  if (!owns('navigation')) return false;
+  return loadChapters().then(() => {
+    const chapter = chapterIndex.items[0]?.chapter;
+    return chapter ? selectChapter(chapter, true) : false;
+  });
+}
 function selectProjectTarget(target) {
   externalSelection++;
-  if (state.view !== 'project') {
-    if (!detailChapter.value?.targets.some(item=>item.id===target)) return;
-    if(props.panel!=='navigation' && state.chapterTargets[state.view]===target)return;
-    state.chapterTargets[state.view] = target;
-    cameraSelection++;
-    send('scene.selectChapterTarget', { chapter: state.view, target });
-    requestPresentationCamera('object', detailChapter.value?.targets.find(item => item.id === target));
-    sendNavigationState();
-    sendSelectedDescription(selectedProjectTarget.value);
-    return;
-  }
   if (!detailChapter.value?.targets.some(item => item.id === target)) return;
-  if(props.panel!=='navigation' && state.projectTarget===target)return;
-  state.projectTarget = target;
+  interiorSelectorHidden.value = false;
+  if(props.panel!=='navigation' && state.chapterTargets[state.view]===target)return;
+  state.chapterTargets[state.view] = target;
   cameraSelection++;
-  send('scene.selectProjectTarget', { target });
+  send('scene.selectChapterTarget', { chapter: state.view, target });
   requestPresentationCamera('object', detailChapter.value?.targets.find(item => item.id === target));
   sendNavigationState();
   sendSelectedDescription(selectedProjectTarget.value);
 }
-function setState(next) {
+function selectInteriorView(viewIndex) {
+  if (!isInteriorChapter.value || !interiorTarget.value || ![1, 2, 3].includes(viewIndex)) return;
+  interiorViewIndex.value = viewIndex;
+  send('scene.requestInteriorView', { target: interiorTarget.value, viewIndex });
+}
+function applyState(next) {
   if (!next || typeof next !== 'object') return;
-  if (props.panel === 'description') {
+  if (next.apartmentSearchOpen === true && canHostNumberSearch) openNumberSearch();
+  if (next.apartmentSearchOpen === false || next.view && next.view !== 'apartments') numberSearchOpen.value = false;
+  if (props.panel === 'description' || props.group === 'left') {
     if(typeof next.title==='string')suppliedDescription.title=next.title;
     if(typeof next.description==='string'||Array.isArray(next.description))suppliedDescription.description=(Array.isArray(next.description)?next.description:next.description.split(/\n+/)).filter(x=>typeof x==='string'&&x.trim());
     if('room' in next)suppliedDescription.room=typeof next.room==='string'?next.room:null;
-    if('target' in next)suppliedDescription.target=typeof next.target==='string'?next.target:null;
+    if ('target' in next) {
+      suppliedDescription.target = typeof next.target === 'string' ? next.target : null;
+      if (next.interior === true && suppliedDescription.target) interiorSelectorHidden.value = false;
+    }
+    if('view' in next)suppliedDescription.view=typeof next.view==='string'?next.view:null;
+    if('interior' in next)suppliedDescription.interior=next.interior===true;
     if(next.visible===false)suppliedDescription.description=[];
   }
+  if (props.group === 'overlay' && next.overlay === 'exit') exitOpen.value = true;
+  if (props.group === 'overlay' && next.overlay === null) exitOpen.value = false;
   if (typeof next.minutes === 'number' && Number.isFinite(next.minutes)) state.minutes = Math.max(0, Math.min(1439, Math.round(next.minutes)));
   if (['summer', 'autumn', 'winter'].includes(next.season)) state.season = next.season;
   if (['clear', 'partlyCloudy', 'overcast', 'rain'].includes(next.weather)) state.weather = next.weather;
   if (typeof next.hidden === 'boolean') state.hidden = next.hidden;
-  if (['home','apartments','saved','gallery'].includes(next.view) || presentationChapters.some(item => item.id === next.view && item.available)) {
+  if (['home','apartments','saved','gallery'].includes(next.view) || chapterIndex.items.some(item => item.chapter === next.view)
+      || (typeof next.view === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(next.view))) {
     state.view = next.view;
     if (next.view !== 'apartments') { apartments.close(false); windowViewIndex.value = null; }
   }
-  if (next.projectTarget === null || (typeof next.projectTarget === 'string' && (projectTargets.some(item => item.id === next.projectTarget) || presentationContent.project?.items?.some(item => item.target === next.projectTarget)))) state.projectTarget = next.projectTarget;
-  if (Array.isArray(next.categories)) state.categories = defaultCategories().filter(id => next.categories.includes(id));
+  if (Array.isArray(next.categories)) state.categories = detailChapter.value?.categories.map(item => item.id).filter(id => next.categories.includes(id)) || [];
   if (next.chapterTargets && typeof next.chapterTargets === 'object' && !Array.isArray(next.chapterTargets)) {
-    for (const chapter of objectChapterIds) {
-      if (next.chapterTargets[chapter] === null || isChapterTarget(chapter, next.chapterTargets[chapter]) || presentationContent[chapter]?.items?.some(item=>item.target===next.chapterTargets[chapter])) state.chapterTargets[chapter] = next.chapterTargets[chapter];
+    for (const [chapter, target] of Object.entries(next.chapterTargets)) {
+      if (chapterIndex.items.some(item => item.chapter === chapter) && (target === null || typeof target === 'string')) state.chapterTargets[chapter] = target;
     }
   }
   if (next.materials && typeof next.materials === 'object') apartments.setMaterials(next.materials);
-  if (state.view === 'apartments' && props.panel === 'full') return apartments.open(false).then(async () => {
+  if (state.view === 'apartments' && (props.panel === 'full' || profile)) return apartments.open(false).then(async () => {
     if (state.view !== 'apartments' || !apartmentState.active) return;
     await apartments.restore(next.apartments);
     if (next.apartments && 'windowViewIndex' in next.apartments) windowViewIndex.value = apartmentState.selected && Number.isInteger(next.apartments.windowViewIndex) && next.apartments.windowViewIndex >= 1 && next.apartments.windowViewIndex <= 3 ? next.apartments.windowViewIndex : null;
   });
 }
-defineExpose({setState, selectPresentationObject, apartmentApi: { select: apartments.select, details: apartments.details, toggleFavorite: apartments.toggleFavorite, removeScreenshot: apartments.removeScreenshot, setFloor: apartments.setFloor, sceneReady: apartments.sceneReady, beginCapture: apartments.beginCapture, setScreenshot: apartments.setScreenshot, loadScreenshot: apartments.loadScreenshot, setSessionToken: apartments.setSessionToken, setMaterials: apartments.setMaterials, resetMaterials, getMaterials: apartments.getMaterials }, getState: () => ({...state, categories: [...state.categories], chapterTargets: {...state.chapterTargets}, apartments: {...apartments.snapshot(), windowViewIndex: windowViewIndex.value}}), focus: () => root.value.querySelector('button')?.focus()});
+function setState(next) {
+  if (!profile) return applyState(next);
+  groupStateQueue = groupStateQueue.catch(() => {}).then(async () => {
+    applyingGroupState = true;
+    try { await applyState(next); await nextTick(); }
+    finally { applyingGroupState = false; }
+  });
+  return groupStateQueue;
+}
+function publishApartmentState() {
+  if (profile && !applyingGroupState) send('ui.apartments.state', { panel: props.browserPanel, view: state.view, apartments: { ...apartments.snapshot(), windowViewIndex: windowViewIndex.value }, materials: apartments.getMaterials() });
+}
+function applyApartmentState(packet) {
+  if (!profile || !getFourBrowserProfile(packet?.panel) || packet.panel === props.browserPanel || !packet.apartments) return Promise.resolve(false);
+  // Modal browsers must not replace the background view that will reappear
+  // after closing a card. Saved also remains the return view when opening it.
+  if (props.group === 'center' && state.view === 'saved' || ['left','navigation'].includes(props.group) && ['center','fullscreen'].includes(getFourBrowserProfile(packet.panel).role) && state.view !== 'apartments') return setState({ materials: packet.materials });
+  return setState({ ...(packet.view === 'apartments' ? { view: 'apartments' } : {}), apartments: packet.apartments, materials: packet.materials });
+}
+if (profile) watch(() => JSON.stringify([apartments.snapshot(), apartments.getMaterials(), windowViewIndex.value]), publishApartmentState, { flush: 'post' });
+defineExpose({setState, applyApartmentState, publishApartmentState, selectPresentationObject, openNavigation, apartmentApi: { select: apartments.select, details: apartments.details, toggleFavorite: apartments.toggleFavorite, removeScreenshot: apartments.removeScreenshot, setFloor: apartments.setFloor, sceneReady: apartments.sceneReady, beginCapture: apartments.beginCapture, setScreenshot: apartments.setScreenshot, loadScreenshot: apartments.loadScreenshot, setSessionToken: apartments.setSessionToken, setMaterials: apartments.setMaterials, resetMaterials, getMaterials: apartments.getMaterials }, getState: () => ({...state, categories: [...state.categories], chapterTargets: {...state.chapterTargets}, apartments: {...apartments.snapshot(), windowViewIndex: windowViewIndex.value}}), focus: () => root.value.querySelector('button')?.focus()});
 </script>
 <template>
   <main ref="root" id="presentation" :class="{ 'window-active': windowViewIndex !== null }" :data-view="state.view" :inert="apartmentState.detailsOpen || windowViewIndex !== null" :aria-hidden="apartmentState.detailsOpen || windowViewIndex !== null || undefined" aria-label="Управление презентацией">
-    <SessionExitButton v-if="panel === 'exit'" @exit="send('ui.session.end')" />
-    <ApartmentSceneControls v-if="panel === 'full' && state.view === 'apartments'" :state="apartmentState" :preview="preview" :has-session="hasApartmentSession" @filter="apartments.setFilters" @floor="apartments.setFloor" @select="apartments.select($event,true)" @details="listApartmentAction($event, 'details')" @favorite="toggleFavorite($event.id)" @tour="listApartmentAction($event, 'tour')" @window-view="listApartmentAction($event, 'window')" @close-list="apartments.setMode('facade')" @close="closeApartments" />
-    <SavedPanel v-if="(panel === 'full' || panel === 'saved') && state.view === 'saved'" :state="apartmentState" @close="closeSaved" @favorite="toggleFavorite" @remove-screenshot="removeSavedScreenshot" @open-apartment="openSavedApartment" />
-    <GalleryPanel v-if="(panel === 'full' || panel === 'gallery') && state.view === 'gallery'" @close="closeSaved" />
-    <LocationPanel v-if="['full','navigation'].includes(panel) && state.view === 'location'" :categories="state.categories" :preview="panel === 'full' && preview"
+    <SessionExitButton v-if="panel === 'exit' || group === 'right'" @exit="group === 'right' ? requestGroupExit() : send('ui.session.end')" />
+    <ApartmentSceneControls v-if="(panel === 'full' || group === 'navigation') && state.view === 'apartments' && (!profile || ['navigation','center'].includes(group)) && (group !== 'center' || !apartmentState.detailsOpen)" :parts="sceneParts" :pinned-sections="group === 'navigation'" :state="apartmentState" :preview="preview" :has-session="hasApartmentSession" @filter="apartments.setFilters" @floor="apartments.setFloor" @floor-close="closeFloorSelector" @select="apartments.select($event,true)" @details="listApartmentAction($event, 'details')" @favorite="toggleFavorite($event.id)" @tour="listApartmentAction($event, 'tour')" @window-view="listApartmentAction($event, 'window')" @close-list="apartments.setMode('facade')" @close="closeApartments" />
+    <SavedPanel v-if="owns('saved') && (panel === 'full' || panel === 'saved') && state.view === 'saved'" :state="apartmentState" @close="closeSaved" @favorite="toggleFavorite" @remove-screenshot="removeSavedScreenshot" @open-apartment="openSavedApartment" />
+    <GalleryPanel v-if="owns('gallery') && (panel === 'full' || panel === 'gallery') && state.view === 'gallery'" :remote-viewer="group === 'center'" @open-viewer="send('ui.gallery.viewer.open', $event)" @close="closeSaved" />
+    <LocationPanel v-if="owns('navigation') && ['full','navigation'].includes(panel) && detailChapter && detailChapter.categories.length" :categories="detailChapter.categories" :selected-categories="state.categories" :chapters="chapterIndex.items" :chapter="state.view" :preview="panel === 'full' && preview"
       @toggle-category="toggleCategory" @select-chapter="selectChapter" />
-    <ProjectPanel v-if="['full','navigation'].includes(panel) && detailChapter" :chapter-data="detailChapter" :chapter="state.view" :target="selectedTargetId" :preview="panel === 'full' && preview"
+    <ProjectPanel v-if="owns('navigation') && ['full','navigation'].includes(panel) && detailChapter && !detailChapter.categories.length" :chapter-data="detailChapter" :chapters="chapterIndex.items" :chapter="state.view" :target="selectedTargetId" :preview="panel === 'full' && preview"
       :loading="!presentationContent[state.view] || presentationContent[state.view].loading" :error="presentationContent[state.view]?.error || ''"
       @retry="loadPresentationContent(state.view)" @select-target="selectProjectTarget" @select-chapter="selectChapter" />
-    <section v-if="panel === 'description' && detailChapter && suppliedDescription.description.length" class="isolated-description" aria-label="Описание объекта презентации">
+    <section v-if="panel === 'description' && suppliedDescription.description.length" class="isolated-description" aria-label="Описание объекта презентации">
       <ProjectDescription :target="descriptionTarget" />
-      <button v-if="state.view === 'entrance'" class="isolated-interior-view glass" data-action="scene.requestInteriorView" @click="send('scene.requestInteriorView', {target:suppliedDescription.target})">Вид<span class="location-icon"><img src="assets/chapters/entrance/caret-left.svg" alt=""></span></button>
     </section>
-    <section v-if="panel === 'full' || panel === 'environment'" class="top" :class="{ 'has-description': panel === 'full' && detailChapter }" aria-label="Окружение">
+    <section v-if="owns('environment') && (panel === 'full' || panel === 'environment')" class="top" :class="{ 'has-description': panel === 'full' && detailChapter }" aria-label="Окружение">
       <div class="glass project"><span>«Идель. Квартал на Сенной»</span><img src="assets/brand.svg" alt="" width="24" height="24"></div>
       <div class="glass logo"><img src="assets/logo.svg" alt="Идель" width="114" height="20"></div>
-      <div class="glass environment">
+      <div class="glass environment" :class="{ 'environment-winter': state.season === 'winter' }">
         <div class="time-heading"><img src="assets/moon.svg" alt="" width="20" height="20"><output id="clock">{{ clock }}</output><img src="assets/horizon.svg" alt="" width="20" height="20"></div>
         <input id="time" type="range" min="0" max="1439" v-model.number="state.minutes" :style="{'--progress': (state.minutes / 1439 * 100) + '%'}" @input="sendTime" aria-label="Время суток">
         <div class="seasons" role="group" aria-label="Время года">
           <button data-season="summer" :aria-pressed="state.season === 'summer'" @click="setSeason('summer')">Весна / Лето</button><button data-season="autumn" :aria-pressed="state.season === 'autumn'" @click="setSeason('autumn')">Осень</button><button data-season="winter" :aria-pressed="state.season === 'winter'" @click="setSeason('winter')">Зима</button>
         </div>
-        <div class="weather" role="group" aria-label="Погода">
+        <div v-if="state.season === 'winter'" class="winter-mode">Зимний режим <span class="winter-mode-icon"><img src="assets/snowflake.svg" alt=""></span></div>
+        <div v-if="state.season !== 'winter'" class="weather" role="group" aria-label="Погода">
           <button data-weather="clear" :aria-pressed="state.weather === 'clear'" @click="setWeather('clear')" aria-label="Ясно" title="Ясно"><img src="assets/sun.svg" alt=""></button>
           <button data-weather="partlyCloudy" :aria-pressed="state.weather === 'partlyCloudy'" @click="setWeather('partlyCloudy')" aria-label="Переменная облачность" title="Переменная облачность"><img src="assets/partly.svg" alt=""></button>
           <button data-weather="overcast" :aria-pressed="state.weather === 'overcast'" @click="setWeather('overcast')" aria-label="Пасмурно" title="Пасмурно"><img src="assets/cloud.svg" alt=""></button>
           <button data-weather="rain" :aria-pressed="state.weather === 'rain'" @click="setWeather('rain')" aria-label="Дождь" title="Дождь"><img src="assets/rain.svg" alt=""></button>
         </div>
       </div>
-      <ApartmentFilters v-if="panel === 'full' && state.view === 'apartments'" :state="apartmentState" @filter="apartments.setFilters" @mode="apartments.setMode" @retry="retryApartments" />
-      <div v-if="panel === 'full' && detailChapter" class="description-with-view">
-        <ProjectDescription :target="selectedProjectTarget" :loading="presentationContent[state.view]?.loading" :error="presentationContent[state.view]?.error" @retry="loadPresentationContent(state.view)" />
-        <button v-if="state.view === 'entrance'" class="interior-view glass" data-action="scene.requestInteriorView" title="Вид помещения"
-          @click="send('scene.requestInteriorView', { target: selectedTargetId })">Вид
-          <span class="location-icon"><img src="assets/chapters/entrance/caret-left.svg" alt=""></span>
-        </button>
+      <div v-if="!profile && panel === 'full' && state.view === 'apartments'" class="full-apartment-filters">
+        <ApartmentFilters :state="apartmentState" @filter="apartments.setFilters" @mode="apartments.setMode" @retry="retryApartments" @search="openNumberSearch" />
+        <ApartmentFloors v-if="apartmentState.mode === 'floors' && apartmentState.filters.section" :state="apartmentState" @filter="apartments.setFilters" @floor="apartments.setFloor" @collapse="closeFloorSelector" />
+      </div>
+      <div v-if="group === 'left' && state.view === 'apartments'" class="group-left-apartments apartmentLeft">
+        <ApartmentFilters :state="apartmentState" @filter="setLeftFilters" @mode="setLeftMode" @retry="retryApartments" @search="openNumberSearch" />
+        <ApartmentFloors v-if="apartmentState.filters.section && !floorSelectorHidden" :state="apartmentState" @filter="setLeftFilters" @floor="setLeftFloor" @collapse="closeFloorSelector" />
+      </div>
+      <div v-if="owns('description') && panel === 'full' && state.view !== 'apartments' && (!profile ? (selectedProjectTarget.description?.length || (isInteriorChapter && interiorTarget)) : (suppliedDescription.description.length || (isInteriorChapter && interiorTarget)))" class="description-with-view">
+        <ProjectDescription :target="group === 'left' ? descriptionTarget : selectedProjectTarget" :loading="presentationContent[state.view]?.loading" :error="presentationContent[state.view]?.error" @retry="loadPresentationContent(state.view)" />
+        <VerticalSelector v-if="isInteriorChapter && interiorTarget && !interiorSelectorHidden" class="interior-view-selector" title="Вид" :items="interiorViewOptions" :selected="interiorViewIndex" @select="selectInteriorView" @close="interiorSelectorHidden = true" />
       </div>
     </section>
-    <ApartmentCard v-if="panel === 'full' && state.view === 'apartments' && apartmentState.mode !== 'list'" :state="apartmentState" :has-session="hasApartmentSession" @details="apartments.details" @favorite="toggleFavorite" @tour="apartments.requestView('tour')" @window-view="openWindowView" @close="apartments.select({id:null},true)" @close-capture="apartments.clearCapture" @retry="apartments.select({id:apartmentState.selectedId})" />
-    <div v-if="panel === 'full' && notices.length" class="saved-notices" aria-live="polite"><article v-for="notice in notices" :key="notice.id" class="saved-notice glass"><div><strong>{{ notice.kind === 'screenshot' ? 'Снимок сохранён' : notice.kind === 'favorite' ? 'Добавлено в избранное' : 'Удалено из избранного' }}</strong><button :aria-label="'Закрыть уведомление ' + notice.id" @click="removeNotice(notice.id)">×</button></div><img v-if="notice.kind === 'screenshot'" :src="notice.item.url" alt="Миниатюра снимка"><template v-else><img v-if="mediaUrl(notice.item.apartment?.planImage)" :src="mediaUrl(notice.item.apartment.planImage)" alt="Планировка"><p>{{ notice.item.type === 'apartment' ? apartmentTitle(notice.item) : notice.item.type === 'parking' ? 'Машино-место' : 'Кладовая' }}<br>{{ priceText(notice.item.price) }}</p></template></article></div>
-    <button v-if="panel === 'full' || panel === 'compass'" class="compass" data-action="scene.resetNorth" @click="action('scene.resetNorth')" title="На север" aria-label="На север"><img src="assets/compass.svg" alt=""></button>
-    <button v-if="panel === 'full' && state.view !== 'apartments'" class="session-exit glass" aria-label="Выйти из сессии" title="Выйти из сессии" @click="exitOpen = true">↪</button>
-    <nav v-if="panel === 'full' || panel === 'toolbar'" class="bottom" aria-label="Действия">
+    <ApartmentCard v-if="!profile && panel === 'full' && state.view === 'apartments' && apartmentState.mode !== 'list'" :state="apartmentState" :has-session="hasApartmentSession" @details="apartments.details" @favorite="toggleFavorite" @tour="apartments.requestView('tour')" @window-view="openWindowView" @close="apartments.select({id:null},true)" @close-capture="apartments.clearCapture" @retry="apartments.select({id:apartmentState.selectedId})" />
+    <div v-if="group === 'right'" class="group-right-content apartmentRight">
+      <ApartmentRightStack :state="apartmentState" :has-session="hasApartmentSession" @details="apartments.details" @favorite="toggleFavorite()" @tour="apartments.requestView('tour')" @window-view="openWindowView" @close="apartments.select({id:null},true)" @retry="apartments.select({id:apartmentState.selectedId})" />
+    </div>
+    <div v-if="!profile && panel === 'full' && notices.length" class="saved-notices" aria-live="polite"><article v-for="notice in notices" :key="notice.id" class="saved-notice glass"><div><strong>{{ notice.kind === 'screenshot' ? 'Снимок сохранён' : notice.kind === 'favorite' ? 'Добавлено в избранное' : 'Удалено из избранного' }}</strong><button :aria-label="'Закрыть уведомление ' + notice.id" @click="removeNotice(notice.id)">×</button></div><img v-if="notice.kind === 'screenshot'" :src="notice.item.url" alt="Миниатюра снимка"><template v-else><img v-if="mediaUrl(notice.item.apartment?.planImage)" :src="mediaUrl(notice.item.apartment.planImage)" alt="Планировка"><p>{{ notice.item.type === 'apartment' ? apartmentTitle(notice.item) : notice.item.type === 'parking' ? 'Машино-место' : 'Кладовая' }}<br>{{ priceText(notice.item.price) }}</p></template></article></div>
+    <button v-if="!profile && (panel === 'full' || panel === 'compass')" class="compass" data-action="scene.resetNorth" @click="action('scene.resetNorth')" title="На север" aria-label="На север"><img src="assets/compass.svg" alt=""></button>
+    <button v-if="!profile && panel === 'full' && state.view !== 'apartments'" class="session-exit glass" aria-label="Выйти из сессии" title="Выйти из сессии" @click="exitOpen = true">↪</button>
+    <nav v-if="owns('toolbar') && (panel === 'full' || panel === 'toolbar')" class="bottom" aria-label="Действия">
       <div class="toolbar">
         <button data-action="scene.home" @click="action('scene.home')" :class="{primary: state.view === 'home'}" title="Домой" aria-label="Домой"><img src="assets/house.svg" alt=""></button>
         <button data-action="ui.info" @click="action('ui.info')" :class="{primary: !['home','apartments','saved','gallery'].includes(state.view)}" :aria-pressed="!['home','apartments','saved','gallery'].includes(state.view)" title="О проекте" aria-label="О проекте"><img src="assets/info.svg" alt=""></button>
@@ -356,8 +497,13 @@ defineExpose({setState, selectPresentationObject, apartmentApi: { select: apartm
       </div>
       <div class="selection"><button class="apartments" :aria-pressed="state.view === 'apartments'" data-action="ui.apartments" @click="action('ui.apartments')"><img src="assets/buildings.svg" alt="">Выбор квартир</button><button data-action="ui.favorites" :aria-pressed="state.view === 'saved'" @click="action('ui.favorites')" title="Избранное" aria-label="Избранное"><img src="assets/heart.svg" alt=""></button></div>
     </nav>
-    <Teleport to="body"><ApartmentWindowView v-if="panel === 'full' && state.view === 'apartments' && windowViewIndex !== null && apartmentState.selected" :state="apartmentState" :view-index="windowViewIndex" :preview="preview" :has-session="hasApartmentSession" @back="closeWindowView" @change="changeWindowView" @details="apartments.details" @favorite="toggleFavorite" @tour="apartments.requestView('tour')" @pan="panWindowView" @reset-north="send('scene.resetNorth')" /></Teleport>
-    <Teleport to="body"><ApartmentDetails v-if="panel === 'full' && apartmentState.detailsOpen && state.view === 'apartments'" :state="apartmentState" :has-session="hasApartmentSession" @close="apartments.closeDetails" @favorite="toggleFavorite" @tour="apartments.requestView('tour')" @window-view="openWindowView" /></Teleport>
-    <Teleport to="body"><div v-if="exitOpen" class="saved-backdrop" @click.self="exitOpen = false"><section class="session-exit-dialog glass" role="dialog" aria-modal="true" aria-label="Выйти из сессии"><button class="session-exit-close" aria-label="Закрыть" @click="exitOpen = false">×</button><div class="session-exit-icon">!</div><h2>Выйти из сессии?</h2><p>Избранные объекты можно сохранить на этом устройстве. Снимки доступны только до конца сессии.</p><p v-if="exitError" role="alert" class="apt-error">{{ exitError }}</p><div><button @click="exitOpen = false; action('ui.favorites')">Перейти в избранное</button><button @click="finishSession(true)">Сохранить избранное и выйти</button><button @click="finishSession(false)">Выйти без сохранения</button></div></section></div></Teleport>
+    <Teleport to="body">
+      <ApartmentNumberSearch v-if="numberSearchOpen" :state="apartmentState" @close="closeNumberSearch"
+        @details="selectNumberResult($event, 'details')" @favorite="toggleFavorite"
+        @tour="selectNumberResult($event, 'tour')" @window-view="selectNumberResult($event, 'window')" />
+    </Teleport>
+    <Teleport to="body"><ApartmentWindowView v-if="owns('window') && canHostNumberSearch && state.view === 'apartments' && windowViewIndex !== null && apartmentState.selected" :state="apartmentState" :view-index="windowViewIndex" :preview="preview" :has-session="hasApartmentSession" @back="closeWindowView" @change="changeWindowView" @details="apartments.details" @favorite="toggleFavorite" @tour="apartments.requestView('tour')" @pan="panWindowView" @reset-north="send('scene.resetNorth')" /></Teleport>
+    <Teleport to="body"><ApartmentDetails v-if="owns('details') && canHostNumberSearch && apartmentState.detailsOpen && state.view === 'apartments'" :state="apartmentState" :has-session="hasApartmentSession" @close="apartments.closeDetails" @favorite="toggleFavorite" @tour="apartments.requestView('tour')" @window-view="openWindowView" /></Teleport>
+    <Teleport to="body"><div v-if="owns('confirmation') && exitOpen" class="saved-backdrop" @click.self="exitOpen = false"><section class="session-exit-dialog glass" role="dialog" aria-modal="true" aria-label="Выйти из сессии"><button class="session-exit-close" aria-label="Закрыть" @click="exitOpen = false">×</button><div class="session-exit-icon">!</div><h2>Выйти из сессии?</h2><p>Избранные объекты можно сохранить на этом устройстве. Снимки доступны только до конца сессии.</p><p v-if="exitError" role="alert" class="apt-error">{{ exitError }}</p><div><button @click="exitOpen = false; action('ui.favorites')">Перейти в избранное</button><button @click="finishSession(true)">Сохранить избранное и выйти</button><button @click="finishSession(false)">Выйти без сохранения</button></div></section></div></Teleport>
   </main>
 </template>

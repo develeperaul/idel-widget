@@ -1,4 +1,186 @@
+## 12.11.2026 — поиск квартиры по номеру
+
+Кнопка «По номеру» отправляет `ui.apartments.search.open` и открывает центральный попап с цифровой клавиатурой и результатами в две колонки. Поиск начинается при вводе, а клик по результату открывает подробности. Для схемы четырёх браузеров используются существующий `fourFullscreen` и маршрут из [PANELS.md](PANELS.md#12112026--поиск-квартиры-по-номеру).
+
+## 11.11.2026 — зимний режим и общий вертикальный селектор
+
+По макетам Figma обновлены вертикальный селектор и панель окружения. При выборе зимы ряд сезонов остаётся на месте с активной кнопкой «Зима», а ряд погоды заменяет плашка «Зимний режим» со снежинкой. Кнопки «Осень» и «Весна / Лето» возвращают ряд погоды с прежним выбором. Состояния `season` и `weather` доступны через `window.IdelWidget.getState/setState`.
+
+`ApartmentFloors.vue` использует общий вертикальный селектор: этажи строятся из текущего каталога, а круглый бейдж показывает фактическое количество квартир на этаже. Тот же компонент появляется рядом с описанием выбранного МОПа в полном экране и в существующем `fourLeft`; новый Browser или UMG-слот не добавлялся. Для МОПов доступны значения 3/2/1 без выдуманного count. Выбор отправляет `scene.requestInteriorView` с `{target, viewIndex}`. Выбор этажа по-прежнему отправляет `scene.apartments.floor`.
+
+В логических размерах селектора основная заливка занимает 88×546 px, выступ — 33×48 px, кнопки значений — 48×48 px с радиусом 8 px. Боковая кнопка использует Figma-иконку `assets/apartments/caret-left.svg`. Закрытие возвращает фасад и очищает `floorView`. Секция, диапазон этажей и оформление ползунков сохраняются.
+
+После изменений прошли `npm run build`, `npm test`, `node panels.test.cjs`, `node apartment-panels.test.cjs`, `node four-browsers.test.cjs` и отдельная Chrome-проверка зимы/возврата погоды и relay селектора МОПов. Это подтверждение браузерной сборки с fixture API; установка в Windows и Unreal Play для новых событий пока не проверены.
+
+## 05.11.2026 — возвращён прежний домен
+
+Текущий архив — `idel-widget-2026-11-05-original-domain-full.zip`. Виджет использует `https://idel.yes-project.ru/api`, настоящий вход включён, HTTP для входа отключён. Домен снова отвечает и на момент проверки направлен на `87.236.16.14`; `presentation/chapters` вернул шесть разделов, а CORS допускает запросы из `file://`. Chrome с настоящим API проверил гостевой вход и выбор INFO «Крышные террасы»; отдельный предпросмотр `fourNavigation&data=standalone` отправил команду камеры «Арки» с `IDL_AR_ARCH`. Прошли `npm run build`, `npm test`, `node panels.test.cjs`, session-api, scene-content-browser, scene-point-browser, point-labels-startup, data-hub и four-browsers. Данные сервера `168.113.183.220` на этот сервер не переносились; фактическое содержимое определяется прежним сервером.
+
+Для установки остановите Play, сохраните копию текущей папки виджета и распакуйте архив в неё. Ранее использовался `D:\UE_PROJECTS\IDEL\Content\idel-widget\`: путь следует сверить в проекте. Файл `index.html`, каталоги `build/` и `assets/` должны находиться рядом. URL четырёх панелей и relay описаны в [FOUR_BROWSERS.md](FOUR_BROWSERS.md) и [DATA_CACHE.md](DATA_CACHE.md); `data=standalone` используется только для отдельного предпросмотра. Установка этой сборки на Windows и проверка Play/packaged build ещё не выполнялись.
+
+## 04.11.2026 — историческая сборка для восстановленного сервера
+
+Архив `idel-widget-2026-11-04-restored-backend-full.zip` содержит текущие файлы виджета для четырёх существующих Web Browser. API по умолчанию — `https://168.113.183.220/api`, реальный вход включён, вход по HTTP отключён. Адрес в разделах истории ниже относится к прежнему серверу. Сертификат для IP действует до 10.11.2026; настроено автоматическое продление. Доверие к нему во встроенном браузере Unreal ещё нужно проверить.
+
+Остановите Play, сохраните копию прежней папки и распакуйте архив в папку виджета проекта так, чтобы `index.html`, `build/` и `assets/` лежали рядом. Ранее использовался путь `D:\UE_PROJECTS\IDEL\Content\idel-widget\`; актуальный путь нужно сверить на Windows. Существующие URL четырёх панелей и Blueprint relay описаны в [FOUR_BROWSERS.md](FOUR_BROWSERS.md) и [DATA_CACHE.md](DATA_CACHE.md). Параметр `data=standalone` предназначен для отдельного предпросмотра, а не для схемы с общим состоянием четырёх браузеров.
+
+Локально прошли `npm run build`, `npm test`, `node panels.test.cjs`, а также тесты session-api, scene-content-browser, scene-point-browser, point-labels-startup, data-hub и four-browsers. Chrome из `file://` выполнил настоящий гостевой вход и выбрал INFO «Крышные террасы» по `IDL_AR_TER`. В отдельном временном предпросмотре `fourNavigation&data=standalone` выбор «Арки» отправил `scene.requestPresentationCamera` с `IDL_AR_ARCH`; тестовая гостевая сессия удалена. Архив ещё не установлен в Windows и не проверен в Unreal Play или packaged build. Проверять нужно реальный вход, разделы INFO и переходы камер; браузерная проверка не подтверждает работу Blueprint и камер в сцене.
+
+## 30.10.2026 — Vue навигация получает контент из админки
+
+Разделы строятся по `GET /api/presentation/chapters`: `chapter`/view — значение `UF_MAIN_CAMERA`, подпись и обычная/активная иконки берутся из ответа API. Список объектов и дочерних категорий загружается из `GET /api/presentation/objects?chapter=<camera-id>`; названия, описания, `target`, иконки и `UF_BG` используются напрямую, без статических таблиц глав/категорий в Vue. `chapterTargets` индексируется camera ID. Общий кэш владельца BrowserSession получает список разделов и динамически предварительно загружает объекты для каждого ID.
+
+`build/app.js` собран после изменений. `npm run build`, `npm test` и `node panels.test.cjs` прошли. Chrome проверил фиктивный ответ с произвольными ID/названиями/категорией и live Bitrix API: отображение разделов/категорий, иконку активного раздела, запросы камеры главы и точки. Одна проверка с live API остановилась на неверном ожидании теста о параметрах фильтра; вручную сверены исходящие события — в `scene.setInfrastructure` уходит список оставшихся выбранных категорий. Unreal-файлы и Play не обновлялись/не проверялись. Подробности: [PANELS.md](PANELS.md), [EVENTS.md](EVENTS.md), [DATA_CACHE.md](DATA_CACHE.md).
+
+## 28.10.2026 — локальная сборка навигации, Unreal ещё не обновлён
+
+`fourNavigation` содержит однострочную горизонтальную прокрутку категорий и публичный `window.IdelWidget.openNavigation()`. Категории «Локаций» прокручиваются колесом и перетаскиванием мышью так же, как табы объектов. Сенсорный ввод использует горизонтальный свайп браузера. Для камеры требуется вызвать `openNavigation()` в готовом BrowserNavigation на ветке открытия. Подробности и ограничения: PANELS.md, схема `../output/session-start-four-panels/navigation-open-camera.png`. Проверки Chrome используют фиктивный API; установка и Play ещё не подтверждены.
+
+## 26.10.2026 — API переключён на HTTPS
+
+Актуальный архив: idel-widget-2026-10-26-four-browsers-https-full.zip.
+В index.html apiBaseUrl=https://idel.yes-project.ru/api, allowHttpSession=false;
+file://fallback в src/api/catalog.js тоже HTTPS. Вебсборка обновлена.
+Проверен реальный публичный GET /api/presentation/chapters: HTTP200 JSON.
+Дополнительно Chrome из локальной file://страницы успешно выполнил этот fetch
+с credentials=omit; CORS допускает Origin:null. Пользователь сообщил о работе
+HTTPS на бэке. Реальный вход/POST/личные операции этим GET не проверялись.
+Повторно npm run build,npm test и four-browsers.test.cjs — PASS.
+Windowsкопирование и Play/Standalone/Android ещё не выполнены.
+
+## 26.10.2026 — реализована новая веб-схема четырёх браузеров
+
+Актуальный выпуск: `idel-widget-2026-10-26-four-browsers-full.zip`.
+Инструкция с URL, Canvas, протоколом размеров и relay: [FOUR_BROWSERS.md](FOUR_BROWSERS.md).
+Режимы fourLeft/fourNavigation/fourFullscreen/fourCenter реализованы в Vue;
+это заменяет статус «только план» и прежний активный separate-panels выпуск ниже.
+Старые отдельные URL сохранены совместимыми. Пять hud-слоёв не возвращались.
+
+Left: погода и фильтры/описание одной ширины, этажи справа после выбора секции;
+описание и фильтры взаимоисключающие. Реализованы динамический resize, ограничения
+viewport, API IdelPanel.setViewport({width,height,dpiScale}), расчёт umgWidth/Height
+без двойного DPI, внутренний scroll. Navigation компактна; Fullscreen держит
+сессию/кэш и карточку; Center показывает Saved/List. Добавлены handleMessage,
+тихая синхронизация snapshot и возврат к Saved/List после закрытия карточки.
+Тулбар/выход/компас не распределялись новым запросом и не добавлены произвольно.
+
+Проверки: build; npm test; panels; layout; apartment-views; presentation-panels;
+session-cache; data-hub; four-browsers — PASS. Новый тест: фиксированная колонка,
+этажи/секции, ограничения320/390 и S1/1.333/2, D1.5, отсутствие resizeцикла,
+погода/камера команды, guest,10цикловSaved, List↔Details, возвратSaved,
+отсутствие stateэха, живой ownergateway после входа без consumerHTTP.
+Использованы Chrome и fixture/mock API. Узкий portrait — браузерная эмуляция,
+не проверка реального Android. Снимки и отчёт: ../output/four-browsers-2026-10-26/.
+
+Windows/.uasset этим шагом не менялись. Осталось вручную подключить четыре
+UMGслота, ui.ready/setViewport, resize/Visible/modal и relay команд в WBP.
+Play/Standalone/packaged/реальныйAndroid не подтверждены. Прозрачная пустота над
+этажами внутри общего прямоугольника Browser не получила отдельного hit test.
+
+## 26.10.2026 — активная версия: отдельные панели
+
+По прямой просьбе пользователя заново собрано приложение с отдельными панелями:
+session, environment, toolbar, navigation, description, saved, gallery, exit,
+compass и квартирные части. Архив: idel-widget-2026-10-26-separate-panels-full.zip.
+Актуальная установка, размеры и URL: idel-widget/SEPARATE_PANELS.md (из этой папки
+документ SEPARATE_PANELS.md). Этот статус заменяет текущие планы5Browser/UMG ниже.
+
+В App.vue убраны групповые профили/regions, cache owner снова только session.
+hud* исключены из panelNames; five-browsers.css не подключается и не входит
+в новыйZIP. apartmentLeft/Right сохранены совместимыми, но в схеме отдельных
+частей используются apartmentFilters/Sections/Status/Card/Floors/List/Details.
+Существующие API, материалы, каталог и карточки сохранены.
+Отдельную копию отвергнутой текущей версии не создавали по просьбе пользователя.
+Ранее существовавшие архивы и UMG-ассеты не удалялись.
+
+Проверено локально: npm run build; npm test; node panels.test.cjs;
+node layout.test.cjs; node apartment-views.test.cjs; node apartment-panels.test.cjs;
+node presentation-panels.test.cjs — PASS. Это Chrome с тестовыми данными/mock host,
+не проверка production API и не Unreal. Windowsфайлы и графыWBP не менялись.
+ZIP не содержитuasset: вернуть индивидуальныеURL и Target/Visibility надо отдельно.
+Play/Standalone/packaged/touch не проверены, ошибка большого количестваBrowser
+не объявлена исправленной. Нативный тулбар и5Browser на этом этапе не продолжаем.
+
+## Архив пяти браузеров — 26.10.2026
+
+Новый runtime-выпуск: `idel-widget-2026-10-26-five-browsers-full.zip`
+в родительской папке. [Перенос, точные URL и состав](FIVE_BROWSERS.md#выпуск-для-переноса--26102026).
+Распаковывать содержимое в отдельную
+`D:\UE_PROJECTS\IDEL\Content\idel-widget-five-browsers-20261026\`;
+`index.html` лежит непосредственно в ней. Старые ZIP и прежняя папка runtime
+не изменяются. В архиве нет `.uasset`: подключение WBP, relay и нативного ввода —
+следующий этап; Standalone нового комплекта ещё не проверен.
+Старые сообщения «ZIP ещё не обновлён» ниже — история пункта 1 от 25.10.
+
+## Пять браузеров — веб-часть 25.10.2026
+
+По согласованной схеме реализованы `hudLeft` (погода + описание/фильтры/этажи),
+`hudToolbar`, `hudNavigation`, `hudRight` (компактная карточка/уведомления/выход)
+и `hudOverlay` (вход и полноэкранные экраны). [URL и контракт](FIVE_BROWSERS.md).
+Новая сборка `build/app.js` создана, Chrome-проверки прошли, включая 10 открытий
+и закрытий Saved. ZIP ещё не обновлён, `.uasset` не изменён.
+Все пять страниц полноразмерные; подключение обмена и нативного ввода в Unreal
+предстоит. Работа камеры и кнопок в Standalone этим шагом не подтверждена.
+
+## Список и карточки квартир — 22.10.2026
+
+Свежий runtime: `idel-widget-2026-10-22-apartment-views-full.zip` (в родительской папке). Остановить Play, распаковать поверх `D:/UE_PROJECTS/IDEL/Content/idel-widget/`, index.html непосредственно в этой папке. Этот выпуск содержит новый applyApartmentState и видимость List/Details, которых нет в архивах от 21.10. Графы и скрипты — отдельно `idel-apartment-views-guide-2026-10-22.zip`. [Полный план с изображениями и кодом](APARTMENT_VIEWS.md).
+
+Реализовано/проверено в Chrome: четыре квартирных view, список → компактная карточка → избранное → подробности → возврат, пагинация, silent relay, видимость, deferred start, несколько масштабов. Пройдены build, npm test, panels.test.cjs, apartment-views.test.cjs, apartment-panels.test.cjs, combined-panels.test.cjs, apartments.test.cjs. Live-скрины — read-only API; тесты обмена — fixtures/mock host. Новые Blueprint-цепочки, Play, packaged build и touch ещё не проверены. uasset в ZIP не входит и автоматически не изменяется.
+
+Для повторения UI-проверки: `node apartment-views.test.cjs`; для read-only скринов живого API — `node scripts/capture_apartment_views.cjs`. Результаты: ../output/apartment-views/. Runtime-архив и исходники сверены отдельно отчётом package-verification.json в этой папке выпуска.
+
 # Виджет «Идель» для Unreal
+
+## Выпуск объединённых панелей — 21.10.2026
+
+Полный архив: `idel-widget-2026-10-21-combined-panels-full.zip`.
+Включает apartmentLeft/apartmentRight, динамическую высоту и ui.panel.resize,
+CSS, build/app.js, assets и инструкции. Остановить Play, распаковать
+содержимое ZIP поверх `D:/UE_PROJECTS/IDEL/Content/idel-widget/` с заменой файлов;
+index.html должен лежать прямо в этой папке, без дополнительного уровня ZIP.
+Архив не содержит uasset и не создаёт Web Browser на Canvas автоматически.
+Первый шаг в Unreal после копирования — создать и разместить две панели в
+Designer; затем подключить data/state/resize. Canvas и графы ещё не собраны,
+перенос, Play и packaged build не подтверждены. Проверка ZIP и побайтового
+совпадения с исходными runtime-файлами:
+`../output/combined-panels/package-verification.json`.
+
+
+21.10: актуальная компоновка — `panel=apartmentLeft` (фильтры + этажи)
+и `panel=apartmentRight` (карточка + уведомления снимков/избранного).
+Высота измеряется ResizeObserver, передаётся через `ui.panel.resize`;
+Unreal должен применить размер Canvas Slot. Blueprint ещё не подключён.
+Выход остаётся существующий `panel=exit`; лишний apartmentExit удалён.
+[URL, JS API, единицы размеров, цепочка UMG и проверка](PANELS.md#объединённые-квартирные-панели-и-высота-контента--21102026).
+Проверки: `npm run build`, `npm test`, `node panels.test.cjs`,
+`node apartment-panels.test.cjs`, `node apartments.test.cjs`,
+`node combined-panels.test.cjs`. Скрины: `node scripts/capture_combined_panels.cjs`,
+результат ../output/combined-panels/. API живой/read-only; миниатюра снимка из
+существующего asset, не новый снимок Unreal. Актуальный ZIP см. в разделе выпуска выше.
+
+20.10.2026: единый масштаб от макета 1920×1080: Full HD ×1, QHD ×1.333333,
+4K ×2, с сохранением пропорций на других соотношениях сторон. Компактные панели
+сохраняют размеры элементов полного макета; их UMG-области нужно обновить
+согласованно. Полный архив: `idel-widget-2026-10-20-uniform-layout-full.zip`.
+Он включает обязательный новый `layout.css`. Порядок установки, размеры,
+формула с компенсацией DPI и пошаговая функция Blueprint —
+[PANELS.md, единый масштаб](PANELS.md#единый-масштаб-панелей--20102026).
+Vue/Chrome проверены. 21.10 Blueprint UpdateIdelLayout собран и сохранён,
+подключён к Construct/Tick; Play проверен частично. Точные FHD/QHD/4K,
+сенсорный экран и packaged build пока не подтверждены; актуальные шаги в PANELS.md.
+Старые архивы и инструкция ниже про отсутствие изменений Blueprint относятся
+к версии 19.10. Для сравнения прежней вёрстки добавьте `layout=legacy` в URL.
+Для принудительного общего макета — `layout=uniform`. Без параметра полный
+экран менее 1000 CSS px сохраняет мобильную вёрстку; компактные панели всегда
+используют общий макет. Физические размеры touch-целей на 55″ отдельно не проверены.
+
+Проверки новой схемы: `npm run build`, `npm test`, `node panels.test.cjs`,
+`node presentation-panels.test.cjs`, `node layout.test.cjs`,
+`node apartments.test.cjs`, `node location.test.cjs` — прошли 20.10 в Chrome на Mac.
+PNG шести разрешений: `../output/uniform-layout/`.
+Пересоздание полного архива:
+`python3 scripts/package_unreal.py ../idel-widget-2026-10-20-uniform-layout-full.zip`.
 
 19.10.2026: полосы прокрутки скрыты во всём интерфейсе, сама прокрутка сохранена.
 Ряд секций/объектов над главами прокручивается горизонтально колёсиком,
@@ -76,9 +258,9 @@ Vite собирает Vue и компоненты в `build/app.js`
 при запуске отсутствуют. Сгенерированный `build/app.js` вручную не редактируйте.
 
 Для переноса в Unreal нужны `index.html`, файлы `widget.css`, `session.css`,
-`location.css`, `project.css`, `apartments.css`, `saved.css`, папки `build`
+`location.css`, `project.css`, `apartments.css`, `saved.css`, `layout.css`, папки `build`
 и `assets`. Актуальный архив можно пересоздать после сборки командой
-`python3 scripts/package_unreal.py ../idel-widget-2026-10-13-screenshot-flight.zip`; скрипт
+`python3 scripts/package_unreal.py ../idel-widget-2026-10-20-uniform-layout-full.zip`; скрипт
 проверит состав и целостность ZIP. `node_modules`
 и исходники переносить в Unreal не нужно. Адрес `index.html?mode=unreal`
 и API `IdelWidget` / `IdelSession` сохранены. После `setState` Vue обновляет
@@ -130,92 +312,15 @@ HTTP разрешён явно в настройках интерфейса и �
 возвращает экран 04. Галерея и фильтры квартир открываются локально в полном
 интерфейсе; снимок запрашивается у Unreal по `scene.screenshot`.
 
-## Экран 05 — Локация
+## INFO: разделы и категории из админки
 
-Figma: `247:33357`. Быстрый браузерный просмотр: `index.html?view=location`
-или адрес Vite с `?view=location`. Обычный вход через первые четыре экрана сохранён.
-В `mode=unreal` быстрый вход не применяется.
+`PresentationNavigation.vue` строит ряд из элементов `GET /api/presentation/chapters`; локальных названий, ключей камер и иконок-разделов нет. `view` и поле `chapter` — ID камеры из `UF_MAIN_CAMERA`. Иконка активного раздела использует `iconActiveUrl`, в остальных состояниях — `iconUrl`. Если URL отсутствует, контейнер иконки остаётся пустым, сохраняя место.
 
-`LocationPanel.vue` использует существующие панели окружения и действий.
-Фильтры переключают девять категорий и отправляют их список в Unreal;
-горизонтальную ленту можно прокручивать, все фильтры доступны с клавиатуры.
-Кнопка скрытия прячет элементы интерфейса, сохраняя фон сцены.
-В нижней навигации доступны все шесть разделов презентации, включая экраны 07–10.
+Для выбранной главы список читается только из `GET /api/presentation/objects?chapter=<UF_MAIN_CAMERA>`. Если ответ содержит `meta.categories`, Vue показывает эти категории; `id`, `name`, `iconUrl`, `iconActiveUrl` и `iconBg` берутся из ответа. Изменения фильтров отправляют `scene.setInfrastructure` со списком оставшихся выбранных ID. Для остальных глав Vue выводит кнопки объектов из API. Никакие названия разделов, категорий, кнопок или targets не подставляются из локальных массивов.
 
-Оригинальные фон и SVG сохранены в `assets/location/`. Фон отображается только
-в браузерном preview. Точки, их координаты и привязки к объектам размещаются
-в Unreal; во Vue меток нет. `src/data/location.js` содержит только категории
-фильтров и разделы навигации. Существующий API каталога, менеджеров, сессий
-и избранного сохраняется; новых HTTP-маршрутов этот экран не вводит.
+Клик по главе отправляет `ui.selectChapter` с camera ID. Клик по объекту любого раздела отправляет `scene.selectChapterTarget` с `{chapter, target}` и запрос камеры по `cameraCoordinates`. `IdelWidget.selectObject({chapter,id|target})` использует тот же динамический индекс API и не запускает повторный перелёт камеры. Состояние `view`, категории и `chapterTargets` синхронизируется между панелями; ключи `chapterTargets` — camera ID. Полный контракт — [EVENTS.md](EVENTS.md).
 
-Дополнения JS API: `getState/setState` поддерживает `view: 'home' | 'location' | 'project' | 'architecture' | 'park' | 'courtyard' | 'entrance'`
-и `categories: string[]`. `setState` обновляет UI без повторной отправки команд.
-Сброс сессии возвращает главный экран и все категории.
-Подготовлена команда (приём в Unreal не реализован):
-
-- `scene.setInfrastructure`, `{ categories: ['nursery', 'pickup', ...] }`.
-
-Unreal должен сопоставить категории с группами собственных меток и обновить их
-видимость. События выбора точки и управление её положением принадлежат Unreal.
-
-Экран пока доступен в полном интерфейсе, без `panel`. Схема четырёх отдельных
-Web Browser не расширялась: её подключение и новые области ввода — отдельный этап.
-Проверка нового экрана: `node location.test.cjs` после `npm run build`.
-
-## Экран 06 — О проекте
-
-Figma: `247:33427`. Открывается кнопкой «О проекте» в нижней навигации экрана
-«Локация». Прямое браузерное превью: `index.html?view=project`.
-
-Выбор секций, делового центра, паркинга и кладовых меняет активную кнопку,
-название и описание под блоком погоды. Изначально выбрана «Секция 4».
-Общая навигация вынесена в `PresentationNavigation.vue`; выбранный объект
-сохраняется при переходах между разделами и сбрасывается при сбросе сессии.
-На узких экранах список объектов прокручивается горизонтально, левая панель —
-вертикально при нехватке высоты.
-
-Список секций, их названия и абзацы загружаются из `GET /api/sections`;
-деловой центр, паркинг и кладовые — из `GET /api/presentation/objects?chapter=project`.
-Сейчас у редакционных объектов описания пустые, поэтому виджет честно показывает
-«Описание пока не добавлено». При ошибке есть повтор запроса. Локальные данные
-в `src/data/project.js` используются только для названий кнопок до загрузки API.
-
-Новые команды: `ui.selectChapter` с `{chapter}` и `scene.selectProjectTarget`
-с `{target}`; полный контракт — [EVENTS.md](EVENTS.md). Состояние выбранного
-объекта доступно как `projectTarget` в `getState/setState`. Например:
-
-```js
-window.IdelWidget.setState({view: 'project', projectTarget: 'section-2'});
-```
-
-Метки, камера и подсветка объектов принадлежат Unreal. Превью использует
-существующий `assets/background.png`: его файл совпадает с фоном макета 06.
-В прозрачном режиме фон не рисуется. Схема отдельных UMG-браузеров пока
-не расширена под новые панели. Проверка: `node project.test.cjs` после сборки.
-
-## Экраны 07–10 — Архитектура, внешний пояс, двор, МОПы
-
-Figma: `247:33527`, `247:33611`, `247:33700`, `247:33784`.
-Прямые браузерные превью: `?view=architecture`, `?view=park`,
-`?view=courtyard`, `?view=entrance` (в режиме Unreal сначала нужен вход).
-Все разделы используют `ProjectPanel`, `ProjectDescription` и `PresentationNavigation`.
-
-Кнопки объектов обновляют выбранный объект и описание; выбор каждого раздела
-сохраняется до сброса сессии. В МОПах добавлены подпись помещения и кнопка «Вид»:
-она отправляет запрос ракурса, его выполнение остаётся на стороне Unreal.
-Контракты `scene.selectChapterTarget`, `scene.requestInteriorView` и словарь
-`chapterTargets` описаны в [EVENTS.md](EVENTS.md).
-
-Названия, `target`, подписи помещений и описания загружаются через
-`GET /api/presentation/objects?chapter=<chapter>`. Сейчас API возвращает
-пустые описания, поэтому вымышленные тексты Figma не показываются.
-`src/data/chapters.js` хранит начальные ключи выбора и подписи до ответа API.
-
-Оригинальные фоны и активные/неактивные SVG находятся в `assets/chapters/`.
-Фоны используются только в preview. Точки и подписи на 3D-сцене создаёт Unreal.
-Эти разделы пока доступны только в полном интерфейсе: отдельные браузеры
-навигации и описания ещё не выделены. Инструкция: [PANELS.md](PANELS.md).
-Проверка после сборки: `node chapters.test.cjs`.
+Проверка реального API и интерфейса в Chrome пройдена 30.10.2026. Это не подтверждает размещение новой сборки в Windows/Unreal и работу в Play или packaged build. Фон предпросмотра остаётся локальным декоративным ресурсом; в прозрачном Unreal режиме он не отображается.
 
 ## Проверка в Unreal Editor
 
@@ -322,6 +427,43 @@ API: https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Plugins/Web
 
 ### Выбор квартир — экраны 11–13
 
+Текущий выпуск с изображениями квартир **и машино-мест**:
+`idel-widget-2026-10-21-profitbase-all-images-full.zip`. Он заменяет прежний
+архив `profitbase-images` для новых установок. В «Сохранённом» изображение
+машино-места/кладовой берётся из `item.image`; для квартир используется только
+`item.apartment.planImage`. У кладовых в текущей выгрузке файлов нет.
+21.10.2026 в Chrome через file:// подтверждена загрузка реального изображения
+машино-места №1.30 (API ID 1536), добавленного в локальные материалы методом
+`IdelWidget.setState` по инструкции PANELS.md. Сборка, вход, панели и
+`node parking-media.test.cjs` проверены. Перенос в Unreal пока не выполнялся.
+
+21.10.2026: изображения Profitbase подключены к живому API. Основной план приходит
+в `apartment.planImage`, планы этажей — в `apartment.floorPlanImages`, дом — в
+`image`. В подробной карточке «Планировка», «План этажа» (или 1/2), «Дом»
+переключают файлы локально. Дополнительные `gallery` показываются как «Фото N».
+«Без мебели» появляется только при отдельном `planImageUnfurnished`. При смене
+квартиры выбран основной план; отсутствующий план и ошибка загрузки показаны
+сообщениями. Демонстрационной подстановки планировки в API больше нет.
+
+Для проверки запустить `npm run dev`, открыть
+`http://127.0.0.1:5175/?view=apartments&data=standalone` и выполнить в консоли:
+
+```js
+await window.IdelApartments.select({id: 1030});
+await window.IdelApartments.details();
+```
+
+Ожидается №91 с четырьмя переключателями и реальными файлами. Для №467
+использовать ID `1406`: основного плана нет, план этажа и дом доступны.
+21.10.2026 это подтверждено в Chrome с живым API, включая полное декодирование
+всех изображений. Импорт описан в `../idel-backend/docs/PROFITBASE_MEDIA.md`.
+Тот же сценарий №91 отдельно проверен из локального `index.html` через `file://`
+со сборкой `build/app.js`, без Vite; все четыре файла загружаются из живого API.
+Это проверка Chrome, не встроенного браузера Unreal.
+Выпуск: `idel-widget-2026-10-21-profitbase-images-full.zip`; перенос в Unreal
+не выполнялся. Проверки после сборки: `npm test`, `node panels.test.cjs`,
+`node apartments.test.cjs`, `node apartments-media.test.cjs`.
+
 Открыть локально: `http://127.0.0.1:5175/?view=apartments` либо кнопкой
 «Выбор квартир». Старт: только «Фасад», фильтры пустые. Каталог и карточки
 загружаются из существующего API. Для проверки выбора без Unreal переключитесь
@@ -372,3 +514,46 @@ IdelApartments.setSessionToken, не через URL. Полный контрак
 и режим этажей передают `sectionId`; прежние `building`/`buildingId` удалены
 из API и событий. Используйте актуальные EVENTS.md/PANELS.md при подключении
 Unreal. Реальная Blueprint-цепочка с новым параметром ещё не проверена.
+
+## 30.10.2026 — полный архив с динамической INFO-навигацией
+
+Свежая production-сборка упакована: `../idel-widget-2026-10-30-admin-driven-info-full.zip` (168 файлов; `scripts/package_unreal.py` проверил обязательные runtime-файлы и целостность ZIP). SHA-256: `../idel-widget-2026-10-30-admin-driven-info-full.zip.sha256`. Сборка включает динамические разделы/категории из API и абсолютные icon URL, которые API теперь возвращает. Архив подготовлен для установки в Unreal; его перенос и проверка в Play ещё не подтверждены.
+
+## 30.10.2026 — динамический выбор точки сцены → INFO
+
+Текущий архив после исправления контракта: `../idel-widget-2026-10-30-admin-driven-info-dynamic-point-selection-full.zip` (168 файлов; проверен упаковщиком). Вызывать `window.IdelSelectScenePoint({pointId})`; Vue сам ищет уникальный `cameraCoordinates` по всем разделам API и выбирает объект через API `chapter` + `id`. `groupName` и фиксированный ID точки не нужны. Схема и замена временной Unreal-ветки: [PANELS.md](PANELS.md), раздел «убрать привязку выбора сцены к одной точке». Перенос этого обновлённого архива и Play после исправления ещё не подтверждены.
+
+30.10.2026 — после сообщения пользователя, что клик по сцене перестал выбирать
+кнопку INFO, на скриншоте обнаружен старый статический `PreviewSceneArches`
+(`architecture`, `1722`). Рабочая цепочка динамическая: Point ID маркера →
+`window.IdelSelectScenePoint({pointId})` → поиск API по `cameraCoordinates`.
+Повторный Compile/Play после замены пока не подтверждён. Подробнее: PANELS.md.
+
+## 30.10.2026 — исправлен локальный выбор точки
+
+`npm run dev -- --port 5175 --strictPort` запускает локальный виджет на
+`http://127.0.0.1:5175/?mode=unreal`. После пересборки обновите вкладку:
+`window.IdelSelectScenePoint({pointId:'IDL_AR_TER'})` возвращает Promise с true
+и выбирает «Крышные террасы» при наличии единственной записи API. В полной
+странице и standalone navigation исправлено чтение данных; работа в Unreal
+зависит также от существующего relay BrowserSession и требует Play-проверки.
+Свежий runtime архив: `../idel-widget-2026-10-30-scene-point-standalone-fix-full.zip`.
+### Названия точек и описание INFO
+
+Сборка предоставляет `window.IdelPublishPointLabels()` в BrowserSession;
+названия берутся из API и отправляются в существующий обработчик Unreal.
+Описание объекта передаётся из BrowserNavigation в BrowserEnvironment.
+Условия и схема ручного подключения, результаты и ограничения проверки:
+см. `PANELS.md`, раздел «Динамические названия и BrowserEnvironment».
+
+При запуске BrowserSession автоматически отправляет названия точек после
+завершения стартовой загрузки. Если маркеры Unreal появляются позже, можно
+повторить `window.IdelPublishPointLabels()` на BrowserSession. Подробности и
+статус проверки: `PANELS.md`, «Автоматическая отправка названий при запуске».
+
+### Галерея 13.11.2026
+
+Локально список и полноэкранный просмотр переведены на Swiper. Для локального предпросмотра использовать `index.html?view=gallery`; для Unreal список предусмотрен в `fourCenter` (BrowserSaved), просмотр — в `fourFullscreen` (BrowserSession). Контракт и непроверенные шаги связки описаны в `PANELS.md` и `EVENTS.md`. Сборка включает `build/app.js` и `build/idel-widget.css`; оба файла нужны рядом с `index.html` и `assets`. При отсутствии включённого API показываются 25 демонстрационных файлов макета. Анонс и деталь пока используют один файл. На сервере маршрут и Bitrix-инфоблок ещё не подтверждены.
+## 16.11.2026 — прокрутка категорий «Локаций»
+
+Архив `idel-widget-2026-11-16-location-scroll-full.zip` содержит новый `location.css` и `build/app.js`. Остановить Play, распаковать архив в папку виджета, из которой `BrowserNavigation` загружает `index.html?mode=unreal&panel=fourNavigation`, и заново открыть редактор. Переполненный ряд проверен в Chrome с тестовым API. Проверка в Unreal Play открыта.

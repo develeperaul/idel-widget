@@ -1,0 +1,13 @@
+// Live read-only API. No POST/DELETE, no session token, no production favorite write.
+const {chromium}=require('playwright'),{pathToFileURL}=require('node:url'),path=require('node:path'),fs=require('node:fs');
+(async()=>{const browser=await chromium.launch({headless:true,channel:'chrome'});try{
+ const output=path.resolve(__dirname,'../../output/apartment-views');fs.mkdirSync(output,{recursive:true});
+ const context=await browser.newContext();await context.route('**/api/**',r=>r.request().method()==='GET'?r.continue():r.abort());
+ const response=await context.request.get('https://idel.yes-project.ru/api/properties?type=apartment&status[]=available&limit=100&page=1',{timeout:45000});if(!response.ok())throw Error('API '+response.status());const data=await response.json();const item=data.items.find(i=>i.apartment?.planImage);if(!item)throw Error('No item with plan');
+ const report={source:'live read-only API; browser captures, not Unreal',propertyId:item.id,checks:[]};
+ for(const [panel,width,height,name] of [['apartmentList',1223,1000,'list-live'],['apartmentRight',227,800,'card-live'],['apartmentDetails',1920,1080,'details-live']]){
+ const page=await context.newPage();await page.setViewportSize({width,height});await page.addInitScript(()=>{window.IdelConfig={realSession:false};});await page.goto(pathToFileURL(path.resolve(__dirname,'../index.html')).href+`?mode=unreal&data=standalone&panel=${panel}&propertyId=${item.id}`,{waitUntil:'domcontentloaded',timeout:45000});await page.waitForFunction(()=>window.IdelWidget);await page.evaluate(()=>IdelWidget.setState({}));await page.evaluate(()=>document.fonts.ready);if(panel==='apartmentList'){await page.getByRole('button',{name:'Последняя страница',exact:true}).click();const previous=page.getByRole('button',{name:'Предыдущая страница',exact:true});if(await previous.isEnabled())await previous.click();}
+ if(panel==='apartmentRight'){await page.waitForFunction(()=>IdelPanel.getSize()?.height>0);const size=await page.evaluate(()=>IdelPanel.getSize());await page.setViewportSize({width:size.pixelWidth,height:size.pixelHeight});}
+ await page.waitForFunction(()=>[...document.images].every(i=>i.complete),{},{timeout:45000});await page.screenshot({path:path.join(output,name+'.png'),omitBackground:true});report.checks.push({panel,brokenImages:await page.evaluate(()=>[...document.images].filter(i=>!i.naturalWidth).map(i=>i.src))});await page.close();}
+ fs.writeFileSync(path.join(output,'live-report.json'),JSON.stringify(report,null,2));console.log('PASS live captures property',item.id);
+ }finally{await browser.close()}})().catch(e=>{console.error(e);process.exitCode=1});

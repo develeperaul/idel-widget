@@ -1,8 +1,6 @@
 import { reactive, watch, onUnmounted } from 'vue';
 import { catalogRequest } from '../api/catalog.js';
-import { objectChapterIds } from '../data/chapters.js';
 
-const chapters = ['project', ...objectChapterIds];
 const validEntry = item => item && Number.isSafeInteger(item.id) && item.id > 0 && typeof item.target === 'string' && typeof item.name === 'string' && Array.isArray(item.description);
 
 export function usePresentationContent(view, { loadChapterIndex = false, enabled = true } = {}) {
@@ -23,7 +21,7 @@ export function usePresentationContent(view, { loadChapterIndex = false, enabled
         const data = await catalogRequest('presentation/chapters', { signal: controller.signal });
         if (!Array.isArray(data?.items)) throw new Error('Неверный ответ разделов');
         if (controller.signal.aborted) return;
-        chapterIndex.items = data.items;
+        chapterIndex.items = data.items.filter(item => item && typeof item.chapter === 'string' && item.chapter && typeof item.name === 'string');
         chapterIndex.loaded = true;
         chapterIndex.error = '';
       } catch (error) {
@@ -35,21 +33,18 @@ export function usePresentationContent(view, { loadChapterIndex = false, enabled
 
   async function loadContent(chapter) {
     if (!enabled) return;
-    if (!chapters.includes(chapter) || content[chapter]?.loading || content[chapter]?.items) return;
+    if (typeof chapter !== 'string' || !chapterIndex.items.some(item => item.chapter === chapter) || content[chapter]?.loading || content[chapter]?.items) return;
     const controller = new AbortController();
     controllers.set(chapter, controller);
     content[chapter] = { items: null, loading: true, error: '' };
     try {
-      const responses = chapter === 'project'
-        ? await Promise.all([catalogRequest('sections', { signal: controller.signal }), catalogRequest('presentation/objects?chapter=project', { signal: controller.signal })])
-        : [await catalogRequest(`presentation/objects?chapter=${chapter}`, { signal: controller.signal })];
+      const responses = [await catalogRequest(`presentation/objects?chapter=${encodeURIComponent(chapter)}`, { signal: controller.signal })];
       if (controller.signal.aborted) return;
       const items = responses.flatMap(data => {
         if (!Array.isArray(data?.items) || !data.items.every(validEntry)) throw new Error('Неверный ответ контента презентации');
         return data.items;
       });
-      // Project elements can enrich the same section target with its camera.
-      // Duplicates within one endpoint still indicate ambiguous content.
+      // Duplicates within one endpoint indicate ambiguous admin content.
       for (const response of responses) {
         if (new Set(response.items.map(item => item.target)).size !== response.items.length) throw new Error('Повторяющиеся ключи контента');
       }
@@ -58,7 +53,7 @@ export function usePresentationContent(view, { loadChapterIndex = false, enabled
         const previous = merged.get(item.target);
         merged.set(item.target, previous ? { ...previous, ...item, description: item.description.length ? item.description : previous.description, cameraCoordinates: item.cameraCoordinates || previous.cameraCoordinates || null, sceneObjectKey: item.sceneObjectKey || previous.sceneObjectKey || null } : item);
       }
-      content[chapter] = { items: [...merged.values()], loading: false, error: '' };
+      content[chapter] = { items: [...merged.values()], categories: Array.isArray(responses[0].meta?.categories) ? responses[0].meta.categories : [], loading: false, error: '' };
     } catch (error) {
       if (error.name !== 'AbortError' && !controller.signal.aborted) content[chapter] = { items: null, loading: false, error: 'Не удалось загрузить описание. Повторите попытку.' };
     } finally {
@@ -74,8 +69,12 @@ export function usePresentationContent(view, { loadChapterIndex = false, enabled
     finally { if (contentRequests.get(chapter) === request) contentRequests.delete(chapter); }
   }
 
-  watch(view, chapter => { if (enabled && chapters.includes(chapter)) load(chapter); }, { immediate: true });
   if (loadChapterIndex) loadChapters();
+  watch(view, chapter => { if (enabled && chapterIndex.items.some(item => item.chapter === chapter)) load(chapter); }, { immediate: true });
+  watch(() => chapterIndex.items.map(item => item.chapter).join('|'), () => {
+    const chapter = view();
+    if (enabled && chapterIndex.items.some(item => item.chapter === chapter)) load(chapter);
+  });
   onUnmounted(() => { for (const controller of controllers.values()) controller.abort(); controllers.clear(); });
   return { content, load, chapterIndex, loadChapters };
 }

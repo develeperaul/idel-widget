@@ -1,0 +1,48 @@
+const { chromium } = require('playwright');
+const assert = require('node:assert/strict');
+const { pathToFileURL } = require('node:url');
+const path = require('node:path');
+(async () => {
+  const browser = await chromium.launch({headless:true, channel:'chrome'});
+  try {
+    const url = pathToFileURL(path.join(__dirname,'index.html')).href;
+    const page = await browser.newPage({viewport:{width:1920,height:1080}});
+    const errors=[]; page.on('pageerror',e=>errors.push(e.message));
+    await page.goto(url+'?data=standalone&mode=unreal&panel=gallery');
+    await page.locator('.gallery-grid button').nth(2).click();
+    await page.locator('.gallery-viewer').waitFor();
+    assert.equal(await page.locator('.gallery-counter').innerText(),'3 из 25');
+    assert.equal(await page.locator('.gallery-viewer-thumbs button').nth(2).getAttribute('aria-pressed'),'true');
+    await page.getByRole('button',{name:'Следующее изображение'}).click();
+    await page.waitForFunction(()=>document.querySelector('.gallery-counter')?.textContent.trim()==='4 из 25');
+    await page.locator('.gallery-viewer-thumbs button').nth(1).click();
+    await page.waitForFunction(()=>document.querySelector('.gallery-counter')?.textContent.trim()==='2 из 25');
+    await page.waitForTimeout(450);
+    await page.screenshot({path:'../output/gallery-viewer-local.png'});
+    await page.keyboard.press('Escape'); assert.equal(await page.locator('.gallery-viewer').count(),0);
+    const center=await browser.newPage({viewport:{width:1223,height:1000}});
+    await center.addInitScript(()=>{window.galleryCommands=[];window.addEventListener('idel-command', e=>galleryCommands.push(e.detail));});
+    await center.goto(url+'?data=standalone&mode=unreal&panel=fourCenter');
+    await center.waitForFunction(()=>window.IdelWidget);
+    await center.evaluate(()=>IdelWidget.handleMessage({method:'ui.gallery',params:{}}));
+    await center.locator('.gallery-grid button').nth(4).click();
+    const packet=await center.evaluate(()=>galleryCommands.find(x=>x.method==='ui.gallery.viewer.open'));
+    assert.equal(packet.params.index,4); assert.equal(packet.params.items.length,25);
+    const full=await browser.newPage({viewport:{width:1920,height:1080}});
+    await full.addInitScript(()=>{window.galleryCommands=[];window.addEventListener('idel-command', e=>galleryCommands.push(e.detail));});
+    await full.goto(url+'?data=standalone&mode=unreal&panel=fourFullscreen'); await full.waitForFunction(()=>window.IdelWidget);
+    assert.equal(await full.evaluate(x=>IdelWidget.handleMessage(x),packet),true);
+    await full.locator('.gallery-viewer').waitFor(); assert.equal(await full.locator('.gallery-counter').innerText(),'5 из 25');
+    await full.getByRole('button',{name:'Закрыть',exact:true}).click();
+    assert.ok(await full.evaluate(()=>galleryCommands.some(x=>x.method==='ui.gallery.viewer.close')));
+    const api=await browser.newPage({viewport:{width:1920,height:1080}});
+    await api.addInitScript(()=>{window.IdelConfig={apiBaseUrl:'https://gallery.example/api',galleryApi:true,galleryComplexId:148};});
+    await api.route('https://gallery.example/api/presentation/gallery?*',route=>route.fulfill({json:{items:[{id:7,title:'Фасад',image:'/upload/preview.jpg',detailImage:'/upload/detail.jpg',sort:1}],meta:{total:1}}}));
+    await api.goto(url+'?data=standalone&mode=unreal&panel=gallery');
+    await api.locator('.gallery-grid button').click();
+    assert.equal(await api.locator('.gallery-main-swiper img').getAttribute('src'),'https://gallery.example/upload/detail.jpg');
+    assert.equal(await api.locator('.gallery-viewer-thumbs img').getAttribute('src'),'https://gallery.example/upload/preview.jpg');
+    assert.deepEqual(errors,[]);
+    console.log('PASS gallery: Swiper, thumbnails, controls and simulated four-browser relay');
+  } finally { await browser.close(); }
+})().catch(e=>{console.error(e);process.exit(1)});

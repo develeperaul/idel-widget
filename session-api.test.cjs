@@ -66,14 +66,16 @@ const sessionItem = mode => ({ token, expiresAt: '2030-01-01T00:00:00Z', mode, .
     await page.close();
 
     const insecure = await browser.newPage();
-    let insecureRequests = 0;
-    insecure.on('request', request => { if (request.url().startsWith('http://api.example.test')) insecureRequests++; });
+    let insecureSessionRequests = 0;
+    insecure.on('request', request => {
+      if (request.url().startsWith('http://api.example.test/api/session')) insecureSessionRequests++;
+    });
     await insecure.addInitScript(() => { window.IdelConfig = { apiBaseUrl: 'http://api.example.test/api', realSession: true, allowHttpSession: false }; });
     await insecure.goto(widgetUrl, { waitUntil: 'domcontentloaded', timeout: 90000 });
     await insecure.locator('#start').click();
     await insecure.locator('#guest').click();
     assert.ok((await insecure.locator('#session-error').innerText()).includes('HTTPS'));
-    assert.equal(insecureRequests, 0);
+    assert.equal(insecureSessionRequests, 0);
     await insecure.close();
 
     const optedIn = await browser.newPage();

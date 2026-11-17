@@ -1,6 +1,5 @@
 const copy = value => value === undefined ? null : JSON.parse(JSON.stringify(value));
 const types = ['apartment', 'parking', 'storage'];
-export const cacheChapters = ['project', 'architecture', 'park', 'courtyard', 'entrance', 'location'];
 const statuses = ['available', 'reserved', 'sold'];
 const statusQuery = () => statuses.map(s => `status[]=${s}`).join('&');
 
@@ -16,6 +15,7 @@ export function publicResource(path) {
 
 export function createSessionCache({ fetchResource, onStatus = () => {}, timeoutMs = 15000 }) {
   const data = new Map(), pending = new Map(), tasks = new Map(), queue = [];
+  const chapterIds = new Set();
   let running = false, started = false, disposed = false;
   const active = new Set();
   function status() {
@@ -101,24 +101,27 @@ export function createSessionCache({ fetchResource, onStatus = () => {}, timeout
       if (!item) throw new Error('Объект отсутствует в каталоге.');
       return {item:copy(item)};
     }
-    // target/category are projections of the complete preloaded chapter.
+    // id/target/category are projections of the complete preloaded chapter.
     if (name==='presentation/objects') {
       const chapter=params.get('chapter');
-      if (!cacheChapters.includes(chapter)) throw new Error('Неверный раздел.');
+      if (!chapter || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(chapter) || (chapterIds.size && !chapterIds.has(chapter))) throw new Error('Неверный раздел.');
       const result=await readRaw(`presentation/objects?chapter=${chapter}`);
-      const items=result.items.filter(x=>(!params.has('target')||x.target===params.get('target'))&&(!params.has('category')||x.category===params.get('category')));
+      const items=result.items.filter(x=>(!params.has('id')||String(x.id)===params.get('id'))&&(!params.has('target')||x.target===params.get('target'))&&(!params.has('category')||x.category===params.get('category')));
       return {...result,items,meta:{...result.meta,total:items.length}};
     }
     return readRaw(path);
   }
-  function start({galleryPath}={}) {
+  async function start({galleryPath}={}) {
     if (started) return Promise.resolve(status());
     started=true;
-    const jobs=[readRaw('managers'),readRaw('presentation/chapters'),readRaw('sections')];
-    for(const chapter of cacheChapters) jobs.push(readRaw(`presentation/objects?chapter=${chapter}`));
-    for(const type of types) jobs.push(readRaw(`properties/filters?type=${type}&${statusQuery()}`),catalogue(type));
-    if(galleryPath) jobs.push(readRaw(galleryPath));
-    return Promise.allSettled(jobs).then(status);
+    const baseJobs=[readRaw('managers'),readRaw('presentation/chapters'),readRaw('sections')];
+    for(const type of types) baseJobs.push(readRaw(`properties/filters?type=${type}&${statusQuery()}`),catalogue(type));
+    if(galleryPath) baseJobs.push(readRaw(galleryPath));
+    await Promise.allSettled(baseJobs);
+    const chapters=data.get('presentation/chapters')?.items;
+    if(Array.isArray(chapters)) for(const item of chapters) if(typeof item?.chapter==='string'&&/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(item.chapter)) chapterIds.add(item.chapter);
+    await Promise.allSettled([...chapterIds].map(chapter=>readRaw(`presentation/objects?chapter=${encodeURIComponent(chapter)}`)));
+    return status();
   }
   async function retry() {
     const jobs=[];

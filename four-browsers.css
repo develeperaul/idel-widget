@@ -1,0 +1,39 @@
+/* Four independent native rectangles; only the fullscreen profile fills a viewport. */
+body[data-four-role]{background:transparent;overflow:hidden}
+body[data-four-role] #presentation{position:relative;min-height:0;width:100%;height:100%}
+body[data-four-role=left] .top{position:relative;inset:auto;transform:none;width:max-content;gap:8px;max-width:var(--four-max-width)}
+body[data-four-role=left] .top>.glass,body[data-four-role=left] .description-with-view{width:var(--four-main-width);flex:none}
+body[data-four-role=left] .project{font-size:clamp(8px,calc(var(--four-main-width) / 25),12px);padding:16px 12px;white-space:normal}
+body[data-four-role=left] .environment{padding:16px 12px;min-height:0}
+body[data-four-role=left] .seasons{gap:4px}
+body[data-four-role=left] .seasons button{padding:0 7px;min-width:0}
+body[data-four-role=left] .weather{gap:4px}
+body[data-four-role=left] .description-with-view{max-height:var(--four-lower-height);overflow:auto;pointer-events:auto}
+body[data-four-role=left] .description-with-view:has(.interior-view-selector){display:flex;gap:8px;width:max-content;max-width:var(--four-max-width);overflow:visible}
+body[data-four-role=left] .description-with-view:has(.interior-view-selector) .project-description{width:var(--four-main-width);max-height:var(--four-lower-height);overflow-y:auto;flex:none}
+body[data-four-role=left] .interior-view-selector.vertical-selector{position:relative;inset:auto}
+body[data-four-role=left] #presentation>.top.has-description .project-description{max-height:none}
+body[data-four-role=left] .group-left-apartments{display:flex;flex-wrap:wrap;gap:4px;align-items:flex-start;width:max-content;max-width:var(--four-max-width);max-height:var(--four-lower-height);overflow:auto;pointer-events:auto}
+body[data-four-role=left] .apartment-filters{width:var(--four-main-width);height:auto;min-height:0;max-height:var(--four-lower-height);overflow:auto;flex:none}
+body[data-four-role=left] .apt-filter-scroll{overflow:visible;flex:none}
+body[data-four-role=left] :is(.apt-floor-nav,.interior-view-selector){height:min(546px,var(--four-lower-height))}
+body[data-four-role=left] .apt-floor-nav{width:clamp(89px,calc(var(--four-max-width) - var(--four-main-width) - 4px),121px)}
+body[data-four-role=left] .interior-view-selector{width:var(--four-floor-width)}
+body[data-four-role=navigation] .location-view{position:relative;height:auto}
+body[data-four-role=navigation] .location-controls{position:relative;inset:auto;transform:none;width:min(910px,var(--four-max-width));height:auto;max-height:var(--four-max-height);overflow:auto;gap:12px}
+body[data-four-role=navigation] .location-chapters{padding:20px;gap:8px;grid-template-columns:repeat(6,minmax(0,1fr))}
+body[data-four-role=navigation] .location-category{padding:10px 14px;font-size:14px;gap:12px}
+body[data-four-role=navigation] .apt-section-switcher{position:relative;inset:auto;transform:none;width:min(910px,var(--four-max-width));max-width:none;max-height:var(--four-max-height)}
+body[data-four-role=navigation] .apt-section-options{min-width:0;overflow:auto}
+body[data-four-role=center] .saved-panel,body[data-four-role=center] .apt-list{position:relative;inset:auto;transform:none;width:min(1223px,var(--four-max-width));max-width:none;height:min(1000px,var(--four-max-height));max-height:none}
+body[data-four-role=center] .saved-grid{grid-template-columns:repeat(auto-fill,minmax(min(210px,100%),1fr))}
+body[data-four-role=center] .apt-list-grid{grid-template-columns:repeat(auto-fill,minmax(min(210px,100%),1fr));grid-template-rows:repeat(2,minmax(320px,1fr))}
+body[data-four-role=center] .saved-footer{flex-wrap:wrap}
+body[data-four-role=center] .saved-footer div{flex-wrap:wrap}
+body[data-four-role=center] .saved-header h1{font-size:clamp(16px,calc(var(--four-max-width) / 40),24px)}
+body[data-four-role=center] .saved-share-dialog{max-height:100%;overflow:auto}
+body[data-four-role=fullscreen] .apartment-details{inset:0;min-height:0}
+body[data-four-role=fullscreen] .apt-details-body{min-height:0;overflow:auto}
+body[data-four-role=fullscreen] .apt-details-info{min-width:0;overflow:auto}
+@media(max-width:700px){body[data-four-role=fullscreen] .apartment-details{padding:16px;gap:12px}body[data-four-role=fullscreen] .apt-details-body{display:flex;flex-direction:column;padding:16px;gap:16px}body[data-four-role=fullscreen] .apt-details-info,body[data-four-role=fullscreen] .apt-details-plan{width:100%;flex:none}body[data-four-role=fullscreen] .apt-details-info h1,body[data-four-role=fullscreen] .apt-details-price{font-size:22px;overflow-wrap:anywhere}body[data-four-role=fullscreen] .apt-details-plan{min-height:280px;padding:16px}body[data-four-role=fullscreen] .apt-details-close{margin-bottom:0}}
+body[data-four-role=center] .gallery-panel{position:relative;inset:auto;transform:none;width:min(1223px,var(--four-max-width));max-width:none;height:min(1000px,var(--four-max-height));max-height:none}

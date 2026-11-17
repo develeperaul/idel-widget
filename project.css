@@ -11,12 +11,12 @@
 .description-with-view{position:relative}
 .interior-view{position:absolute;top:0;left:calc(100% + 5px);height:48px;padding:0 12px 0 20px;gap:20px;border:0;font-size:16px;white-space:nowrap;pointer-events:auto}
 .project-chapters .location-route{left:113.165px;top:44px;width:683.81px}
-@media(min-width:1101px) and (max-width:1699px){.project-chapters .location-route{left:10%;width:80%}}
-@media(max-width:1100px){#presentation>.top.has-description{max-height:calc(100vh - 410px);overflow-y:auto;scrollbar-width:thin;pointer-events:auto}.project-description{padding:20px}.project-targets{gap:6px}.project-target{padding:0 16px}.description-with-view{display:flex;flex-direction:column;gap:5px}.interior-view{position:static;align-self:flex-end;order:-1;height:40px}}
-@media(max-height:600px){#presentation>.top.has-description{max-height:calc(100vh - 40px);overflow-y:auto;pointer-events:auto}.interior-view{position:static}}
+@media(min-width:1101px) and (max-width:1699px){:where(html:not([data-idel-layout=uniform])) .project-chapters .location-route{left:10%;width:80%}}
+@media(max-width:1100px){:where(html:not([data-idel-layout=uniform])) #presentation>.top.has-description{max-height:calc(calc(100 * var(--idel-vh, 1vh)) - 410px);overflow-y:auto;scrollbar-width:thin;pointer-events:auto}:where(html:not([data-idel-layout=uniform])) .project-description{padding:20px}:where(html:not([data-idel-layout=uniform])) .project-targets{gap:6px}:where(html:not([data-idel-layout=uniform])) .project-target{padding:0 16px}:where(html:not([data-idel-layout=uniform])) .description-with-view{display:flex;flex-direction:column;gap:5px}:where(html:not([data-idel-layout=uniform])) .interior-view{position:static;align-self:flex-end;order:-1;height:40px}}
+@media(max-height:600px){:where(html:not([data-idel-layout=uniform])) #presentation>.top.has-description{max-height:calc(calc(100 * var(--idel-vh, 1vh)) - 40px);overflow-y:auto;pointer-events:auto}:where(html:not([data-idel-layout=uniform])) .interior-view{position:static}}
 
 body[data-panel=description]{overflow:hidden;background:transparent}
-.isolated-description{height:100vh;overflow-y:auto;scrollbar-width:thin;pointer-events:auto;display:flex;flex-direction:column;gap:5px}
+.isolated-description{height:calc(100 * var(--idel-vh, 1vh));overflow-y:auto;scrollbar-width:thin;pointer-events:auto;display:flex;flex-direction:column;gap:5px}
 .isolated-description .project-description{padding:20px;flex:none}
 .isolated-interior-view{align-self:flex-end;flex:none;display:flex;gap:12px;min-height:40px;padding:8px 12px;font-size:14px}
 body.ui-hidden .isolated-description{visibility:hidden}

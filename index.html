@@ -6,9 +6,9 @@
   <title>Идель. Квартал на Сенной</title>
   <script>
     window.IdelConfig = {
-      apiBaseUrl: 'http://idel.yes-project.ru/api',
+      apiBaseUrl: 'https://idel.yes-project.ru/api',
       realSession: true,
-      allowHttpSession: true,
+      allowHttpSession: false,
       ...window.IdelConfig,
     };
     if (new URLSearchParams(location.search).get('panel') === 'saved') {
@@ -21,7 +21,10 @@
   <link rel="stylesheet" href="location.css">
   <link rel="stylesheet" href="project.css">
   <link rel="stylesheet" href="apartments.css">
+  <link rel="stylesheet" href="build/idel-widget.css">
   <link rel="stylesheet" href="saved.css">
+  <link rel="stylesheet" href="layout.css">
+  <link rel="stylesheet" href="four-browsers.css">
 </head>
 <body>
   <div id="app"></div>

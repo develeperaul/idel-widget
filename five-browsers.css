@@ -1,0 +1,23 @@
+/* Five viewport-sized browser layers; native input routing is a separate UE step. */
+body[data-group] { overflow:hidden; background:transparent; }
+body[data-group] #presentation { position:relative; width:100%; height:100%; min-height:0; }
+body[data-group=left] .top { width:426px; }
+body[data-group=left] .top > .glass,
+body[data-group=left] .description-with-view { width:297px; flex:none; }
+body[data-group=left] .description-with-view { max-height:calc(var(--idel-height) - 395px); overflow:auto; pointer-events:auto; }
+body[data-group=left] #presentation > .top.has-description .project-description { max-height:none; }
+.group-left-apartments { display:flex; width:426px; gap:8px; align-items:flex-start; max-height:calc(var(--idel-height) - 395px); overflow:auto; pointer-events:auto; }
+.group-left-apartments .apartment-filters { flex:none; width:297px; max-height:none; }
+body[data-group=left] .apartment-filters { min-height:0; height:auto; }
+.group-left-apartments .apt-floor-options { max-height:360px; }
+.group-right-content { position:absolute; top:128px; right:40px; width:227px; max-height:calc(var(--idel-height) - 280px); overflow:auto; pointer-events:auto; }
+body[data-group=right] .session-exit-button { position:absolute; right:40px; bottom:40px; width:96px; height:100px; }
+body[data-group=right] .apt-status-legend { right:40px; top:40px; bottom:auto; }
+body[data-group=navigation] .location-controls { width:910px; }
+body[data-group=overlay] #presentation { pointer-events:none; }
+body[data-group] .saved-panel,
+body[data-group] .gallery-panel { pointer-events:auto; }
+body.ui-hidden[data-group] .group-right-content,
+body.ui-hidden[data-group] .session-exit-button,
+body.ui-hidden[data-group] .apt-section-switcher,
+body.ui-hidden[data-group] .apt-status-legend { visibility:hidden; }

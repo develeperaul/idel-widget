@@ -1,4 +1,362 @@
+## 12.11.2026 — поиск по номеру квартиры
+
+Каждый клик «По номеру» пишет в консоль браузера-источника одну команду `IDEL:{"id":"idel_1","method":"ui.apartments.search.open","params":{}}`. Значение `id` меняется. В полном веб-интерфейсе клик также открывает попап локально. Команду из `fourLeft`, `apartmentFilters` и `apartmentLeft` принимает `IdelWidget.handleMessage` в браузере сессии `fourFullscreen` или `session`. Входящее сообщение открывает попап без повторной отправки команды. Для прямого открытия доступен `IdelWidget.setState({ apartmentSearchOpen: true })`.
+
+Крестик, клик по затемнению и Escape закрывают попап и отправляют `ui.apartments.search.close` с пустым `params` из браузера, в котором открыт поиск. При выборе квартиры переходом управляет `ui.apartment.details`. Программное закрытие через `IdelWidget.setState({ apartmentSearchOpen: false })` проходит без эха.
+
+В состоянии «Квартира не найдена» используется точный вектор Figma `assets/apartments/not-found.svg`: чёрный квадратный знак с `X` (#050606), viewBox 32×32 с фигурой 24×24 и внешним отступом 4 px; в интерфейсе — 16×16 CSS внутри кнопки 48×48. Это локальная визуальная замена без нового внешнего события. Проверено в Chrome 12.11.2026: `node apartment-number-search.test.cjs` — PASS; Unreal Play не проверен.
+
+Ввод и прокрутка работают локально. Изменение непустого номера запускает HTTP-запрос доступных квартир. Поиск по началу номера выполняется в браузере, поскольку серверный фильтр `number` проверяет точное совпадение. Выбор карточки использует существующие `scene.apartments.select` и `ui.apartment.details`. `fourFullscreen` сообщает о видимости и модальности через `ui.panel.resize`.
+
+## 11.11.2026 — зимний режим и общий вертикальный селектор
+
+Кнопки верхнего ряда отправляют `scene.setSeason({season})`. При `winter` активна кнопка «Зима», а погоду заменяет информационная плашка «Зимний режим». При выборе `autumn` или `summer` возвращается прежнее выделение погоды. `window.IdelWidget.getState/setState` сохраняют и принимают `season` и `weather`.
+
+Добавлен общий `VerticalSelector.vue` с props `title`, `items`, `selected` и необязательным `count` у элемента. Он поддерживает выбор значения, стрелки, бейдж количества и сворачивание. Визуальная геометрия соответствует Figma: 121px общей ширины, 88px основная область, 33px кнопка сворачивания, 48×48px элементы. `ApartmentFloors.vue` передаёт count из текущего каталога; контракт `scene.apartments.floor` не изменён. Закрытие этажей очищает локальный `floorView` и переводит режим обратно в `facade`, выбранная секция сохраняется. Селектор вида МОПа передаёт:
+
+| Действие | Команда | Параметры | Статус |
+| --- | --- | --- | --- |
+| Выбор вида МОПа 1/2/3 | `scene.requestInteriorView` | `{target, viewIndex}` | Vue и Chrome fixture проверены; Unreal Play не проверен |
+| Закрытие этажей | `scene.apartments.mode` при смене режима | `{mode:"facade"}` | Vue очищает `floorView`, сохраняя секцию и диапазон этажей |
+| Закрытие видов МОПа | Локально | — | Селектор скрывается до следующего выбора объекта, описание остаётся |
+| Передача выбранного МОПа в `fourLeft` | `ui.presentation.description` | прежние `title`, `description`, `room`, `visible`, `view`, `target` + `interior: true` | Vue relay проверен; Blueprint relay не проверен |
+
+Для count МОПа используется только поле, если оно реально присутствует в данных; при отсутствии бейдж не рисуется. Новый Browser/UMG-слот не добавлялся.
+
+## 09.11.2026 — список квартир только из свободных; изображения передаются в Unreal
+
+Список и режимы квартир запрашивают только `status[]=available`; состояние также
+отбрасывает ответы с другим статусом как защиту от старого кэша/API. Поэтому
+забронированные и проданные квартиры не попадают в карточки, пагинацию,
+`scene.apartments.results`, `scene.apartments.highlight` и `scene.apartments.floor`.
+Каждый элемент этих событий теперь дополнительно содержит `image`,
+`planImage` и `gallery` — массив всех пришедших URL изображений (пустой массив,
+если галереи нет). Проверено локально: `npm run build`, `npm test`,
+`node apartments.test.cjs` прошли. Unreal Play с этим изменением ещё не проверен.
+
+## 05.11.2026 — возвращён прежний домен API
+
+Адрес API — `https://idel.yes-project.ru/api`. Контракты событий не менялись. В Chrome с настоящим API отдельный предпросмотр `fourNavigation&data=standalone` отправил `scene.requestPresentationCamera` для «Арки» с `cameraCoordinates: IDL_AR_ARCH`. Доставка команды в Blueprint и движение камер с этой сборкой пока не проверены в Unreal Play.
+
+## 04.11.2026 — восстановленный API
+
+Адрес API по умолчанию изменён на `https://168.113.183.220/api`. Контракты событий ниже этим изменением не менялись. В Chrome с настоящими данными, в отдельном предпросмотре `fourNavigation&data=standalone`, кнопка «Арки» отправила `scene.requestPresentationCamera` с `cameraCoordinates: IDL_AR_ARCH`. Доставка события в Blueprint и движение камеры с новым сервером в Unreal Play ещё не проверены.
+
+## 30.10.2026 — динамический INFO из Bitrix
+
+Текущий контракт заменяет прежние локальные списки из описанных ниже этапов. `presentation/chapters` — единственный источник списка глав; `chapter` и `view` — camera ID из `UF_MAIN_CAMERA`. Название и иконки раздела поступают из API. `presentation/objects?chapter=<camera-id>` — источник точек и `meta.categories`; все имена, targets, описания, category IDs и иконки поступают оттуда. Vue не сопоставляет camera IDs с фиксированными русскими названиями и не ограничивает количество категорий.
+
+`ui.presentation.state` теперь имеет форму `{view,categories,chapterTargets}`; `view` и ключи `chapterTargets` — admin camera IDs. `projectTarget` удалён. `scene.selectChapterTarget` отправляется для выбора точки в любом разделе. `scene.setInfrastructure` передаёт текущие ID выбранных категорий. `scene.requestPresentationCamera` получает chapter/object `cameraCoordinates` из API.
+
+Проверено в Chrome 30.10.2026 с произвольными тестовыми ID, затем с live API: интерфейс отображает разделы и категории, применяет `iconActiveUrl`, пустые иконки сохраняют место, camera ID и point camera передаются в исходящих командах. Unreal Play после обновления Vue не проверялся.
+
+## 27.10.2026 — Saved открывается по подтверждению пользователя
+
+После исправления IDEL_MATERIALS пользователь подтвердил открытие окна.
+Предложено изменение native OnFavoritesRequested: IsVisible(BrowserSaved)
+True→Collapsed+SetActive(Button_Favorites,false); False→существующий запрос
+материалов BrowserSession. Приём IDEL_MATERIALS/OpenSavedWithMaterials прежний.
+Новая ветка закрытия ещё не подтверждена. Vue-события этим не добавляются.
+
+## 26.10.2026 — IDEL_MATERIALS из Session в Saved (предложено)
+
+Запрос сердца пользователь собрал. Ответ IDEL_MATERIALS: из BrowserSession
+предлагается распознать отдельной Branch после скриншота; JSON после Replace
+передать в OpenSavedWithMaterials(MaterialsJson:String). Эта native функция
+вызывает JS BrowserSaved.setMaterials(JSON), IdelWidget.setState(view=saved),
+затем Opacity1/Visible и SetActive(Button_Favorites,true). Это служебная
+пересылка материалов, не новое Vue bridge-событие. Получение ответа, открытие
+Saved в Play, закрытие и модальность ещё не проверены. См. NATIVE_FAVORITES.md.
+
+## 26.10.2026 — сердце: предложен запрос материалов
+
+Button_Favorites.OnClicked → WBP_Toolbar.OnFavoritesRequested() →
+родитель wbp-idelpreview.ExecuteJavascript(BrowserSession):
+console.log('IDEL_MATERIALS:'+JSON.stringify(IdelApartments.getMaterials())).
+В скрипте есть проверка API. Это служебный ответ владельца сессии, не ui.favorites
+bridge. Приём/копирование материалов в BrowserSaved/его показ и активный цвет
+ещё не подключены. Проверка PNG от нативной камеры не подтверждена.
+
+## 26.10.2026 — нативный запрос скриншота предложен
+
+Button_Screenshot.OnClicked → WBP_Toolbar.OnScreenshotRequested() →
+wbp-idelpreview.ExecuteJavascript(BrowserSession). JS beginCapture({captureId})
+затем console.log('IDEL_NATIVE_SCREENSHOT:'+JSON.stringify({method:'scene.screenshot',
+params:{captureId}})). Служебный префикс длиной23, не обычный IDEL: bridge.
+BrowserSession.OnConsoleMessage должен направить только этот префикс в
+HandleScreenshotCommand, удалив23 символа. Остальные сообщения — прежняя ветка.
+FinishScreenshotCapture.Target=BrowserSession пользователь заменил и сохранил.
+Нативный полный цикл/PNG/материалы ещё не проверены. См. NATIVE_SCREENSHOT.md.
+
+## 26.10.2026 — toggle Navigation подтверждён пользователем
+
+Пользователь подтвердил закрытие BrowserNavigation повторным нажатием
+и сброс зелёного цвета. Режим запуска отдельно не указан. Следующий
+предложенный native dispatcher: WBP_Toolbar.OnHomeRequested(), без параметров,
+от экземпляра Button_Home.OnClicked; привязка к камере ещё не сверена.
+Внешнее событие scene.home этим автоматически не отправляется.
+
+## 26.10.2026 — OnNavigationRequested: предложено переключение
+
+Родительский обработчик WBP_Toolbar.OnNavigationRequested меняет видимость
+BrowserNavigation по Is Visible: True→Collapsed+SetActive(false),
+False→Visible+SetActive(true). Та же кнопка Navigation из текущего toolbar.
+Простое открытие пользователь сохранил; замена на toggle и Play пока не
+подтверждены. Это локальное UMG-действие, внешнее Vue-событие не добавляется.
+
+## 26.10.2026 — OnNavigationRequested обработан в родителе
+
+По скрину17:45:51 UTC событие WBP_Toolbar.OnNavigationRequested в wbp-idelpreview
+вызывает BrowserNavigation.SetVisibility(Visible), затем SetActive(true) на
+кнопке с отображаемым именем «WBP Toolbar Button Navigation». Compile зелёный,
+сохранение и Play пока не подтверждены. Снятие активности при закрытии ещё
+не подключено. Это показ UMG; успешная обработка JS/готовность Vue не проверены.
+
+## 26.10.2026 — предложен OnNavigationRequested в WBP_Toolbar
+
+Выбранный пользователем экземпляр WBP_ToolbarButton_1 с info предлагается
+переименовать в Button_Info. Его OnClicked должен вызвать нативный dispatcher
+WBP_Toolbar.OnNavigationRequested(), без параметров. Это запрос на открытие
+BrowserNavigation, ещё не реализованное внешнее Vue-событие. Родительская
+обработка, SetActive и Play пока не подключены/не подтверждены.
+
+## 26.10.2026 — SetActive общей кнопки предложена
+
+Пользователь подтвердил On Clicked (ButtonMain) → Call OnClicked.
+SetActive(Active:Boolean) — предложенная публичная функция WBP_ToolbarButton,
+не Vue-событие. Родитель вызывает true после подтверждённого действия, false
+при закрытии; привязки пока отсутствуют. Стиль берётся из Hovered исходной
+кнопки. Сборка функции и Play не подтверждены; см. NATIVE_TOOLBAR.md.
+
+## 26.10.2026 — нативные кнопки toolbar: этап подключения
+
+WBP_ToolbarButton: dispatcher OnClicked без параметров создан по скрину;
+передача On Clicked (ButtonMain) → Call OnClicked выдана схемой, ещё не подтверждена.
+Внешнего Vue-события у этого нативного dispatcher нет. Привязка в WBP_Toolbar
+и действия в wbp-idelpreview ещё не созданы/не проверены. Требование пользователя:
+постоянный зелёный активный стиль после подтверждённого действия, сброс при
+закрытии панели; реализация пока запланирована, в том числе для текстовой кнопки.
+
+## 26.10.2026 — API четырёх браузеров реализован
+
+Профили: fourLeft,fourNavigation,fourFullscreen,fourCenter. Source=Browser каждого
+OnConsoleMessage, transport прежний IDEL:JSON. Точная инструкция FOUR_BROWSERS.md.
+
+- ui.panel.resize: {panel,width,height,scale,pixelWidth,pixelHeight,umgWidth,
+  umgHeight,visible,modal}; logicalCSS/pixel/UMGединицы различены. umg учитываетDPI.
+  Это запрос вебчасти, nativeSlot/Visible должен применить Blueprint.
+- window.IdelPanel.getSize/setConstraints/setViewport({width,height,dpiScale}).
+- window.IdelWidget.handleMessage(rawObjectOrIdelJsonString): data.request,
+  data.response,ui.apartments.state,ui.presentation.state,ui.presentation.description,
+  ui.favorites,ui.apartments,ui.apartment.details,ui.saved.openApartment,session.ended.
+  Остальные команды остаются для существующих Blueprintфункций сцены.
+- ui.panel.close от fourCenter: {panel:'fourCenter',view:'saved'} при закрытииSaved.
+  ЗакрытиеList/Details также даёт resize.visible=false; Nativeполитика нужна.
+- scene.setTime/Weather/Season,scene.requestPresentationCamera,scene.apartments.floor
+  сохранены. Выбор этажа переводит вmode=floors и отправляет существующую команду.
+- Fullscreen — владелец кэша, потребители получаютchunks. Собственныйsnapshot
+  пропускается, remoteupdates не отражаются эхом. Saved сохраняется как фон карточки.
+
+Статус: Chrome/fixture и JSrelayпроверки пройдены; настоящие проводаWBP, native
+resize/модальность, camera/makerinput и Androiddevice не подтверждены.
+
+## 26.10.2026 — активная версия: отдельные панели
+
+По прямой просьбе пользователя заново собрано приложение с отдельными панелями:
+session, environment, toolbar, navigation, description, saved, gallery, exit,
+compass и квартирные части. Архив: idel-widget-2026-10-26-separate-panels-full.zip.
+Актуальная установка, размеры и URL: idel-widget/SEPARATE_PANELS.md (из этой папки
+документ SEPARATE_PANELS.md). Этот статус заменяет текущие планы5Browser/UMG ниже.
+
+В App.vue убраны групповые профили/regions, cache owner снова только session.
+hud* исключены из panelNames; five-browsers.css не подключается и не входит
+в новыйZIP. apartmentLeft/Right сохранены совместимыми, но в схеме отдельных
+частей используются apartmentFilters/Sections/Status/Card/Floors/List/Details.
+Существующие API, материалы, каталог и карточки сохранены.
+Отдельную копию отвергнутой текущей версии не создавали по просьбе пользователя.
+Ранее существовавшие архивы и UMG-ассеты не удалялись.
+
+Проверено локально: npm run build; npm test; node panels.test.cjs;
+node layout.test.cjs; node apartment-views.test.cjs; node apartment-panels.test.cjs;
+node presentation-panels.test.cjs — PASS. Это Chrome с тестовыми данными/mock host,
+не проверка production API и не Unreal. Windowsфайлы и графыWBP не менялись.
+ZIP не содержитuasset: вернуть индивидуальныеURL и Target/Visibility надо отдельно.
+Play/Standalone/packaged/touch не проверены, ошибка большого количестваBrowser
+не объявлена исправленной. Нативный тулбар и5Browser на этом этапе не продолжаем.
+
+## 26.10.2026 — план нативного UMG-тулбара, ещё не подключён
+
+Подготовлены ресурсы Figma 98:5647 и инструкция
+`../output/umg-toolbar-2026-10-26/README.md`. Предлагаемый dispatcher
+`WBP_IdelToolbar.ToolbarAction(Action:String)` пока не создан в Unreal.
+Плановые значения: home, info, screenshot, toggleUI, gallery, apartments, saved.
+Это нативные действия, не новые отправляемые события Vue. Существующие
+scene.home / ui.info / scene.screenshot / ui.toggleVisibility / ui.gallery /
+ui.apartments / ui.favorites сохраняются без изменений. Их перенос на прямые
+Blueprint-вызовы, синхронизация selected и удаление BrowserToolbar не завершены.
+Наличие иконок и локальной визуализации не подтверждает работу действий в Play.
+
+## 26.10.2026 — ui.panel.close BrowserSession: Compile/Save подтверждены
+
+Пользователь подтвердил подключение закрытия в On Console Message(BrowserSession):
+ui.panel.close → SetVisibility BrowserSession=Not Hit-Testable (Self & All Children).
+Compile/Save выполнены по сообщению; свежий скрин и Play не проверены.
+Событие закрывает нативный приём мыши Overlay после локального закрытия Saved/Gallery.
+Это не завершение универсального ввода: отмена подтверждения выхода и остальные
+модальные сценарии ещё потребуют согласованной обработки ui.input.regions.
+
+## 26.10.2026 — Saved открывается через BrowserSession; приём закрытия готовится
+
+По подтверждению пользователя исправлен Target SetVisibility при ui.favorites:
+BrowserSession(Visible) → BrowserSession.ExecuteJavascript(saved) →
+BrowserSession.SetRenderOpacity(1.0). IDEL_MATERIALS ExecuteJavascript также направлен
+BrowserSession по скрину. Это сборка/Compile/Save по последовательным подтверждениям,
+не проверка Play.
+
+Следующая ручная инструкция, ещё не подтверждена: ui.panel.close принимать в
+OnConsoleMessage(BrowserSession), а не только прежнем BrowserSaved. Локальный Saved/
+Gallery закрывается Vue; нативный слой BrowserSession переключать в Not Hit-Testable
+(Self & All Children). Это закрытие модального слоя, не универсальный input routing.
+
+## 26.10.2026 — data.request и data.response сохранены по подтверждению пользователя
+
+Пользователь подтвердил data.request в On Console Message(BrowserEnvironment),
+Compile/Save. Запрос с Message Environment без IDEL: передаётся владельцу
+BrowserSession через `window.IdelData.handleRequest((JSON).params);`.
+Ответы BrowserSession передаются Toolbar/Navigation/Environment/ApartmentRight
+через `window.IdelData.receive((JSON).params);`; сохранение того же WBP подтверждено.
+Работа передачи в Play/Standalone пока не проверена.
+
+Следующая схема session.started меняет IsVisibleStarterWidgets (ещё не выполнено):
+BrowserSession → Not Hit-Testable (Self & All Children), Environment/Toolbar/ApartmentRight
+→ Visible. Полноэкранные окна позже потребуют возврата BrowserSession в Visible;
+единая обработка модального ввода пока не подключена.
+
+## 26.10.2026 — частичное подключение новых Browser в WBP
+
+- `ui.presentation.description`: пользователь подтвердил Target=BrowserEnvironment
+  вместо BrowserDescription, Compile/Save выполнены; Play не проверен.
+- `data.response` от BrowserSession: скрин подтверждает получателей BrowserToolbar,
+  BrowserNavigation, BrowserEnvironment, BrowserApartmentRight; вызов
+  `window.IdelData.receive((JSON).params);` общий. Compile/Save этого шага на скрине
+  ещё не выполнены (`1 Unsaved`, жёлтый Compile).
+- Обратный `data.request` от BrowserEnvironment ещё не подключён. Нельзя считать
+  доставку данных новой левой панели полностью готовой по одной смене Target.
+- Остальной контракт пяти режимов ниже пока требует подключения; Play/Standalone
+  нового комплекта не подтверждены.
+
+## 25.10.2026 — контракт пяти новых браузеров
+
+Веб-часть реализована; новые Blueprint-перенаправления **не подключены**.
+Полный контракт и значения: [FIVE_BROWSERS.md](FIVE_BROWSERS.md).
+
+| Источник / элемент | Событие или API | Параметры и локальное действие | Проверка / Unreal |
+|---|---|---|---|
+| Все пять режимов | `ui.ready` | `{version:1,panel}`; panel=`hudLeft/hudToolbar/hudNavigation/hudRight/hudOverlay` | Chrome; новые имена в UE ещё не подключены |
+| Геометрия пяти слоёв | `ui.input.regions`; `IdelWidget.getInputRegions()` | `{panel,coordinateSpace:'browser-normalized',modal,rects,revision}`; getter без revision; сообщает области HTML-контролов | Chrome; само событие не меняет UMG hit testing |
+| Квартирные фильтры/карточка/список | `ui.apartments.state` | `{panel,view,apartments,materials}`, panel — новое имя; snapshot включает `windowViewIndex` | Применение в Chrome без эха; UE relay предстоит |
+| Приём квартирного состояния | `IdelWidget.applyApartmentState(packet)` | Пропускает свой источник; чужой snapshot применяет последовательно и молча | Chrome |
+| Запрос текущего квартирного состояния | `IdelWidget.publishApartmentState()` | Публикует текущие apartments/materials через `ui.apartments.state` | Реализовано в Vue |
+| Правая кнопка выхода | `ui.overlay.open` | `{view:'exit'}`; открытие подтверждения host вызывает у Overlay `setState({overlay:'exit'})` | Chrome; UE не подключён |
+| Закрытие Saved/галереи | `ui.panel.close` | `{panel:'saved'}` / `{panel:'gallery'}`; Overlay убирает локальный экран | 10 циклов Saved в Chrome |
+| Navigation / описание | `ui.presentation.state`, `ui.presentation.description` | Прежние payload; description принимается теперь `hudLeft.setState(params)` | Chrome; UE Targets нужно сменить |
+| Общие данные | `data.request`, `data.response`, `data.cache.status` | Прежний chunk-контракт; owner теперь `hudOverlay`, остальные consumers | Код реализован; native relay не проверен |
+| Сессия | `session.started`, `session.ended` | Прежние payload; локальный вход/выход в Overlay, видимость остальных слоёв задаёт host | Гость в Chrome; реальный вход и UE не проверены |
+
+Прежние кнопки камеры/погоды сохраняют свои события. Новый состав страниц
+не означает, что нативная камера уже получает ввод или команды. Отключённые
+машиноместа/кладовые списка остаются отключёнными; серверная запись избранного
+и 3D-переходы не объявлены подключёнными. Архив и WBP этим шагом не изменялись.
+
+## 22.10.2026 — List/Details, синхронизация и видимость
+
+| Элемент / действие | Событие / API | Параметры и локальное действие | Unreal |
+|---|---|---|---|
+| Фильтры → «Списком» | scene.apartments.mode + ui.apartments.state | mode=list; общий снимок {panel,apartments,materials}; List открыт, если detailsOpen=false | Схема Relay/resize подготовлена, Play не проверен |
+| Карточка списка → выбор | scene.apartments.select + ui.apartments.state | {id,sceneObjectKey}; загрузка детали ID через IdelData, selectedId в snapshot | Правую компактную карточку показывает relay, UE не проверен |
+| «Подробнее» | ui.apartment.details + ui.apartments.state | {id}; detailsOpen=true; отдельный Details, List скрыт | Отдельный прямой SetVisibility по этому событию не нужен |
+| «Закрыть» Details | ui.apartment.details.close + ui.apartments.state | {id}; detailsOpen=false; возвращается список при mode=list | Relay + resize, UE не проверен |
+| Крестик списка | scene.apartments.mode + ui.apartments.state | mode=facade; не выход из сессии | Relay + resize, UE не проверен |
+| Сердце списка/карточки | ui.apartments.state | Локальное избранное без токена; материалы и состояние сердца между view | Полный relay + отдельная передача materials Saved/Toolbar на листе 11; серверная запись отдельно |
+| Пагинация | Внешнего события нет | Локальная страница по 10 квартир | Не требует Blueprint |
+| Видимость List/Details | ui.panel.resize | {panel,width,height,visible}; List 1223×1000, Details текущий viewport / CSS scale; visible=false при скрытии | Существующий HandlePanelResize/ApplyPanelResize, новый Browser в B |
+| Приём snapshot | IdelWidget.applyApartmentState(packet) | Пропускает свой panel; чужой применяет молча, без ui.apartments.state/scene query эха | Вызывать на четырёх квартирных Browser из RelayApartmentState |
+| Начало работы view | URL defer=1 + IdelWidget.setState | Без запросов до явной активации; инициализация silent | Open расширяется вызовами инициализации |
+
+Источник данных — прежний BrowserSession / data.request / data.response. Каждую часть response получают также List/Details. Кнопки 3D-тур/вид из окна продолжают отправлять scene.apartment.tour/window, но реальная камера/панорамы не подключены этим выпуском. Статусы продано/забронировано только отображаются; вкладки машиномест/кладовых в списке остаются отключёнными. Выход из сессии — существующий BrowserExit / ui.session.end.
+
+Полная воспроизводимая инструкция: [APARTMENT_VIEWS.md](APARTMENT_VIEWS.md). Vue/Chrome подтверждены тестами; Blueprint/Play нового комплекта не подтверждены. Старые статусы ниже относятся к более ранним шагам.
+
+## 22.10.2026 — открытие по Toolbar подтверждено Compile/Save; данные квартир — следующий шаг
+
+Пользователь подтвердил подключение ui.apartments → OpenApartmentPanels, зелёный Compile и Save; Play не подтверждён.
+
+Схемы подключения данных: output/panel-resize-graph/24-apartment-data-request.png и 25-apartment-data-response.png. Контракт сверён с src/api/browserDataRuntime.js и DATA_CACHE.md; runtime не менялся. Для каждого существующего OnConsoleMessage BrowserApartmentLeft/Right: поставить перед прежней resize-цепью Branch. Event.Exec → Branch.Exec; Contains Search In=Message того же события, Substring=`"method":"data.request"`, Use Case=true → Branch.Condition. False → прежний первый Exec resize-цепи. True → Execute Javascript(Target=BrowserSession). Script Text=Append A=`window.IdelData.handleRequest((`, B=Replace(Message, From=`IDEL:`, To=пусто), C=`).params);`. Все строки содержат точную пунктуацию; исходный JSON не пересобирать вручную.
+
+В существующей ветке data.response BrowserSession сохранить все прежние пересылки (Toolbar/Navigation/другие). После последнего Execute этой ветки добавить Execute Javascript(Target=BrowserApartmentLeft) → Execute Javascript(Target=BrowserApartmentRight). Script Text обоих=Append A=`window.IdelData.receive((`, B=Replace(Message именно BrowserSession, From=`IDEL:`, To=пусто), C=`).params);`. Можно использовать существующий Append с идентичной receive-обёрткой. Ветка распознаёт полный quoted method data.response. Сохранить session.started/ended. BrowserSession остаётся живым после Collapsed; URL не перезагружать. Передавать каждую часть ответа полностью. Чужие requestId получатели игнорируют.
+
+Проверка следующего шага: Compile/Save → Play → вход → «Выбор квартир» → загрузка фильтров/каталога без тайм-аута ответа BrowserSession. Если пустой каталог или ошибка API, не считать обмен успешным без ответа/лога. Получение и показ правой карточки потребует также пересылки ui.apartments.state; она этим шагом не реализуется. Новые провода данных и Play пока не подтверждены. Локальные npm-тесты не запускались: изменения только в схемах и документации.
+
+## 22.10.2026 — актуальный статус квартирных панелей
+
+Пользователь подтвердил Compile/Save двух вызовов ConfigureApartmentBrowser в OpenApartmentPanels. Следующее подключение ui.apartments от BrowserToolbar → OpenApartmentPanels пока только показано схемой 23-toolbar-open-apartments.png; инструкция в начале PANELS.md. Play и данные не подтверждены. Эта запись уточняет устаревшие статусы ниже.
+
+## План подключения открытия квартир — 22.10.2026
+
+OnConsoleMessage двух новых Browser → Replace → HandlePanelResize:
+Compile/Save подтверждены пользователем; Play не подтверждён.
+Для существующего ui.apartments от Toolbar подготовлена цепочка
+OpenApartmentPanels → ConfigureApartmentBrowser: она ещё НЕ применена в Unreal.
+Параметры события не менялись. JS constraints/open/replay/close проверен в Chrome
+на fixtures, не в UMG. [Схемы и полный код](PANELS.md#открытие-двух-панелей-и-доступная-высота--22102026).
+
+# Дополнение: объединённые панели — 21.10.2026
+
+- `apartmentLeft`: прежние фильтры/режим/этаж, без новых действий камеры.
+- `apartmentRight`: карточка и уведомления материалов в порядке появления.
+  Закрытие уведомления — локальное действие, без удаления материала и события.
+- `ui.panel.resize {panel,width,height,contentHeight,scale,visible,pixelWidth,pixelHeight}`:
+  сообщает логический размер контента/ограниченную высоту и CSS-размер viewport.
+  Только две объединённые панели; повтор одинакового размера подавляется.
+  Vue/Chrome проверены, обработчик UMG пока не подключён.
+- `ui.apartments.state {panel,apartments,materials}` сохраняется для синхронизации
+  между Browser; входящий setState silent, resize при этом допустим и нужен.
+- `apartmentExit` удалён. Существующий `panel=exit` и `ui.session.end {}` сохранены.
+- JS: `IdelPanel.getSize()`, `IdelPanel.setConstraints({scale,maxHeight})`.
+  Полные единицы/формулы/ожидаемая цепочка: [PANELS.md](PANELS.md#объединённые-квартирные-панели-и-высота-контента--21102026).
+
 # Реестр событий виджетов «Идель»
+
+21.10: восемь отдельных квартирных panel-режимов реализованы в Vue:
+apartmentFilters/Sections/Status/Exit/Card/List/Details/Floors (полные имена
+с префиксом apartment). Новое событие `ui.apartments.state`:
+`{panel,apartments:{mode,floorView,filters,selectedId,detailsOpen,revision},materials:{favorites,screenshots}}`.
+Источник — локальное изменение квартирного состояния/материалов. В Unreal
+нужно пересылать другим Browser через IdelWidget.setState; silent-применение
+не порождает эхо. Инициализация также silent. Легенда Status только читает
+Забронировано/Продано и не меняет статусы. Существующие события фильтров,
+выбора, режима, тура, окна, подробностей и закрытия сохранены. Передача состояния
+и вызовы API проверены в Chrome тестом; Blueprint-маршрутизация новых панелей
+ещё не подключена. [URL, размеры и API](PANELS.md#отдельные-квартирные-панели--21102026).
+
+21.10: `scene.requestPresentationCamera`, `params.cameraCoordinates` →
+`wbp-idelpreview.HandlePresentationCameraCommand` → общий поиск загруженных
+акторов Actor и всех компонентов BPC_EnvViewpoint → сравнение Point ID (Name)
+со String To Name(PresentationCameraId) → BP_OrbitCameraPawn.Move to Viewpoint.
+Пользователь подтвердил работу переключения по секциям после ручной сборки.
+Прежние ENV-точки и packaged build отдельно не подтверждены.
+[Пины и подтверждение](PANELS.md#общий-поиск-точек-обзора--схема-21102026).
+
+20.10.2026: единый масштаб не добавляет внешних команд. Кнопки, их method/params
+и локальные действия сохранены; drag и анимация снимка учитывают новый масштаб.
+`window.IdelLayout.getState()` — новый read-only JS API диагностики:
+`{version:1,panel,mode,scale,width,height,logicalWidth,logicalHeight}`.
+width/height — фактический viewport этого Browser в CSS px; logicalWidth/Height —
+его логическая область, scale — коэффициент её отображения. Это **не** размер
+всей сцены для компактной панели и не devicePixelRatio. Вызов не отправляет
+IDEL:-событий и не меняет состояние. UMG нужно настроить по новому разделу
+[PANELS.md](PANELS.md#единый-масштаб-панелей--20102026). Chrome проверен;
+Unreal Play/packaged build новой геометрии не проверены.
 
 19.10.2026: колесо/тачпад и перетаскивание в ряду секций/объектов ProjectPanel
 выполняют только локальную горизонтальную прокрутку. Нового внешнего события нет;
@@ -71,6 +429,10 @@ scene.setInfrastructure и scene.requestInteriorView сохранены. У кн
 пины и сценарий — раздел «Очистка снимков при выходе» в начале PANELS.md.
 Ошибки удаления, сохранение избранного при выходе и packaged build не проверены.
 
+## Открытие навигации — 28.10.2026
+
+`BrowserNavigation`: новый JS-вызов `window.IdelWidget.openNavigation()` выбирает `location` и при наличии координат в ответе `presentation/chapters` отправляет существующее `scene.requestPresentationCamera` с `scope=chapter`, `chapter=location`, `id`, `target=null`, `cameraCoordinates`, `sceneObjectKey=null`. Также используются существующие `ui.selectChapter`, `ui.presentation.state` и `ui.presentation.description`. Проверено в Chrome с фиктивным API; Blueprint-вызов и Play не подтверждены. Внешнее событие для закрытия не добавлено.
+
 ## Отдельная кнопка выхода panel=exit — 15.10.2026
 
 | Элемент | Событие | Параметры | Локальное действие | Unreal |
@@ -103,6 +465,11 @@ Unreal удаляет ровно префикс `IDEL_MATERIALS:` и вызыв�
 пока не подтверждено.
 
 ## Формат передачи Vue → Unreal
+
+21.10.2026: карточки «Сохранённого» показывают `item.image` у машино-мест и
+кладовых; у квартир остаётся `apartment.planImage`. Это изменение источника
+изображения, без новых кнопок, событий или параметров Unreal. Подтверждено
+в Chrome с живым API для машино-места; в Unreal ещё не проверено.
 
 `src/bridge.js` формирует сообщение:
 
@@ -282,10 +649,10 @@ Vue выделяет кнопку и обновляет заголовок/оп�
 | Внутренний двор / `courtyard` | Тихий отдых → `quiet-rest`; Артобъект Рыбы → `fish-art`; Клумба → `flowerbed`; Уличная гостиная → `outdoor-lounge` | `fish-art` |
 | МОПы / `entrance` | Гранд-Лобби → `grand-lobby`; Детская игровая → `playroom`; Спортзал → `gym` | `playroom` |
 
-В МОПах дополнительная кнопка **«Вид»** отправляет `scene.requestInteriorView`,
-`{target}` с выбранным помещением. Это запрос ракурса в Unreal; в браузере камера
-не меняется, меню этажей или ракурсов не открывается. Повторное нажатие отправляет
-команду снова. Обработчик и набор ракурсов в Unreal ещё не подключены.
+В МОПах общий вертикальный селектор **«Вид»** отправляет
+`scene.requestInteriorView`, `{target, viewIndex}` с выбранным помещением и видом
+1–3. Это запрос ракурса в Unreal; браузер сам камеру не меняет. Повторный выбор
+того же вида отправляет команду снова. Обработчик в Unreal ещё не подключён.
 Подписи помещений теперь приходят из `roomLabel` API; пустое значение не показывается.
 
 Обратное состояние хранится в `chapterTargets`, например:
@@ -377,8 +744,20 @@ window.IdelWidget.setState({
 квартир на изображении. Секция, комнаты, особенности, диапазоны и номер
 используют одну команду `scene.apartments.query` с полным набором фильтров.
 
-«С мебелью / Без мебели» переключают изображение локально; вторая кнопка
-отключена, пока нет `apartment.planImageUnfurnished`. Избранное квартиры без
+С 21.10.2026 переключение изображений подробной карточки устроено так:
+
+| Элемент | Событие / параметры | Локальное действие и Unreal |
+| --- | --- | --- |
+| «Планировка» | Нет | `apartment.planImage`; при null — заглушка. |
+| «Без мебели» | Нет | `apartment.planImageUnfurnished`; кнопки нет без файла. |
+| «План этажа», «План этажа 1/2» | Нет | Соответствующий элемент `apartment.floorPlanImages`. |
+| «Дом» | Нет | `image`, полученный из PREVIEW_PICTURE. |
+| «Фото N» | Нет | Дополнительные `gallery`, без повторов основных изображений. |
+| Стрелки клавиатуры в карточке | Нет | Переключают изображения по кругу; Escape сохраняет прежнее `ui.apartment.details.close {id}`. |
+
+Источник — живой API, 21.10.2026 проверено в Chrome. Новых Blueprint-обработчиков
+для этих кнопок не требуется; обновлённый виджет в Unreal пока не проверен.
+Избранное квартиры без
 настоящего токена хранится локально в текущей сессии; с токеном использует
 GET/POST/DELETE API по HTTPS. Команды Unreal у сердечка нет. Закрытие превью
 снимка не удаляет его из истории; удаление доступно в «Сохранённом».
@@ -461,3 +840,202 @@ QR, PDF и отправка не реализованы: нужны API-04 и д
 `sectionId`; `buildingId` не отправляется. Старые Blueprint, читающие `buildingId`,
 нужно обновить. Команды и выбор секции проверены браузерным тестом;
 приём и камера в Unreal пока не проверены.
+
+## 2026-10-27 native apartment selection (proposed)
+
+Button_Apartments (proposed name, WBP_ToolbarButtonText instance): OnClicked -> WBP_Toolbar.OnApartmentsRequested(), no parameters -> parent ExecuteJavascript on BrowserEnvironment -> IdelWidget.setState({view:"apartments",hidden:false,apartments:{mode:"facade",detailsOpen:false}}), then UMG Visible. Native dispatcher is a Blueprint event, not a newly emitted Vue ui.apartments event; setState does not automatically provide the external apartment/data relay. Proposed only, not yet built/tested. Details in NATIVE_TOOLBAR.md. Screenshot flow separately reported working by user in Play.
+
+## 2026-10-27 four-browser apartment transport (proposed)
+
+Existing Vue events data.request(params include requestId) and chunked data.response(params requestId,index,total,chunk) retain their existing schema. Proposed Unreal relay: Environment requests -> Session owner; Session responses -> Environment/Navigation/Saved, via handleMessage(full JSON). No new event introduced. Legacy response fan-out must be replaced, not duplicated. Current status: filters render Loading, successful data transfer not yet confirmed. See PANELS.md for exact wiring.
+
+## 2026-10-27: close/state distinction for native toolbar
+
+Existing closeSaved emits ui.panel.close({panel:fourCenter,view:...}); closeApartments currently emits no ui.panel.close, instead updates apartment state and view. Requested native active-state synchronization is pending. Do not infer apartment activity from BrowserEnvironment UMG visibility. No new Vue event or source change implemented in this step.
+
+## 2026-10-27 correction: apartment close event exists
+
+ui.apartments.close with params={} is emitted by useApartments.close(notify=true) when active was true. close(false), used by programmatic setState to non-apartment view, does not emit it. Proposed native ResetApartmentsButton listener on Environment/Navigation; Active text color itself confirmed working by user, close reset still pending Play. ui.panel.close remains separate for Saved.
+
+## 2026-10-27: active-state closure wiring proposed
+
+Apartment-close native color reset confirmed by user. Saved ui.panel.close -> proposed CloseSavedPanel (collapse Saved + heart SetActive false). Navigation has no dedicated Vue panel-close event in current source: proposed CloseNavigationPanel is invoked by actual native closing paths/toggle/session-ended. Main Saved panel-close is distinct from internal screenshot/share-dialog close. New Saved/Navigation helper integration remains unconfirmed.
+
+## 2026-10-27 native apartment repeat-click toggle proposed
+
+OnApartmentsRequested() keeps no parameters. Parent branches on text Button_Apartments.IsActive: false opens; true invokes Environment.setState({view:home,hidden:false}) then ResetApartmentsButton. This native programmatic close emits no ui.apartments.close; reset is explicit. Weather browser stays visible. No new Vue event/source change. Saved/Navigation close color reset reported working by user. Apartment toggle not yet confirmed.
+
+## 2026-10-27 navigation regression evidence
+
+Description event ui.presentation.description must update BrowserEnvironment JS; shown legacy path disabled JS and applied Visible/Collapsed to parent self. Proposed repair removes that parent-visibility path and enables handleMessage forwarding. Shown close-filter Contains typo ui.apartment.close must be ui.apartments.close. Repair and camera behavior still await runtime verification.
+
+## 2026-10-27: mode routing proposal
+
+No new Vue events. Native OnNavigationRequested/OnFavoritesRequested/OnApartmentsRequested open primary modes; scene.apartments.mode and ui.apartments.state can open list as Apartments child; ui.presentation.description opens Environment child of Navigation. BrowserSaved visibility alone does not identify Saved. Proposed current-mode guards suppress stale view-changing messages while preserving data/material transport. See UI_MODE_ROUTING.md; wiring not yet verified.
+## 28.10.2026 — выбор точки сцены и INFO: осмотр
+
+WBP_PointMarker.On Mouse Button Down в показанном графе сбрасывает выделение
+маркеров, выделяет self и вызывает BP_OrbitCameraPawn.Move to Viewpoint с
+Owner Viewpoint, затем возвращает Handled. Отправки выбора в BrowserNavigation
+в этой цепочке нет. Это осмотр Blueprint, не подтверждение Play. Наоборот,
+существующий Vue `IdelWidget.selectObject({chapter,target})` или `{chapter,id}`
+выбирает объект и отправляет `ui.presentation.state` и
+`ui.presentation.description`, без запроса камеры; chapter=location не
+поддерживается. Связь Point ID с chapter/target и приём события в Unreal ещё
+не подключены и не проверены. Новый bridge event не добавлен. См. PANELS.md.
+
+## 28.10.2026 — данные для теста обратного выбора
+
+API: «Арки» → chapter=architecture, id=1722, target=arches_1722,
+cameraCoordinates=IDL_AR_ARCH. Это кандидат на сопоставление с Point ID в
+Unreal, но экземпляр с таким ID ещё не осмотрен и обратный маршрут не подключён.
+В локальном коде `IdelWidget.selectObject({chapter,id})` доступен для этой
+главы; никакое новое событие или подключение в Unreal не создано. См. PANELS.md.
+
+## 28.10.2026 — «Арки»: ключ API совпал с Point ID сцены
+
+В текущем Main_WP PIE у BP_EnvViewpoint_IDL_AR_ARCH компонент Viewpoint содержит
+Point ID=IDL_AR_ARCH; Category актора=ViewGroup.Architecture. У объекта API
+«Арки» chapter=architecture, id=1722, target=arches_1722,
+cameraCoordinates=IDL_AR_ARCH. Сопоставление значений подтверждено; исходящего
+события точки для INFO и вызова selectObject по этому ключу пока нет.
+Клик/камера/выделение в этой проверке не тестировались. См. PANELS.md.
+
+### 30.10.2026 — локальный API-маршрут «точка сцены → INFO»
+
+Нового bridge-события нет. Для BrowserNavigation Vue публикует
+`window.IdelSelectScenePoint({pointId})`. Функция читает список разделов и
+объекты из админки, ищет уникальный `cameraCoordinates`, затем вызывает
+существующий `IdelWidget.selectObject({chapter,id})`. Выбор не инициирует
+повторный запрос камеры. Реализовано в локальной Vue-сборке 30.10.2026; вызов
+из Unreal Blueprint и Play ещё не проверены.
+Подробности: PANELS.md, «динамический сопоставитель сцены с админкой».
+
+## 28.10.2026 — диагностический ответ для названия точки «Арки»
+
+Предложенный, ещё не подключённый служебный ответ BrowserSession:
+`IDEL_POINT_LABEL:` + JSON `{pointId,label}` для единственной записи
+cameraCoordinates=IDL_AR_ARCH из IdelData.read architecture. При отсутствии,
+повторе или ошибке — отдельный `IDEL_POINT_LABEL_ERROR:`. Это не новое событие
+Vue bridge и ещё не принят Blueprint. Кода Vue, текущей сборки, API и реестра
+событий не меняли. Приём и вызов WBP_PointMarker.SetLabel — следующий шаг.
+
+### 30.10.2026 — сцена → выбор объекта в INFO: подтверждено в Play
+
+Пользователь сообщил «работает» после проверки клика по сценической точке.
+Цепочка `WBP_PointMarker` передаёт фактический Point ID функции
+`wbp-idelpreview.SelectScenePointFromAPI`, которая вызывает
+`window.IdelSelectScenePoint({pointId})` на BrowserNavigation. Vue находит
+уникальное совпадение `cameraCoordinates` в объектах API и выбирает элемент через
+`chapter` + API `id`. Подтверждён наблюдаемый Play; число проверенных точек и
+разделов пользователь не уточнил. Нет подтверждения для нулевых/дублированных
+совпадений и packaged build. Это локальная связка Unreal ↔ Vue/API, нового
+bridge event не добавляли.
+
+### 30.10.2026 — `ui.presentation.description` в BrowserSaved
+
+Существующее событие без изменения payload. После динамического
+`IdelSelectScenePoint({pointId})` Vue выбирает объект API и отправляет
+`ui.presentation.description` с `title`, `description[]`, `room`, `visible`,
+`view`, `target`. В новой локальной сборке `fourCenter`/BrowserSaved принимает
+описание, отображает карточку над избранным и сохраняет текущий saved view.
+Соответствующая кнопка INFO активируется на BrowserNavigation путём выбора
+объекта; это сценическое выделение пользователь ранее подтвердил в Play.
+Новый relay `On Console Message(BrowserNavigation)` →
+`Execute Javascript(Target=BrowserSaved)` и показ карточки после его подключения
+нуждаются в Compile/Save/Play. Детали: `PANELS.md`, «описание сцены в
+BrowserSaved и активная кнопка INFO».
+
+### 30.10.2026 — IdelSelectScenePoint в локальном режиме
+
+`window.IdelSelectScenePoint({pointId})` доступен в полной странице и панели
+навигации. В standalone данные читаются напрямую через API, а в четырёхпанельном
+режиме без `data=standalone` — через consumer/BrowserSession. Найденный объект
+по-прежнему выбирается через API chapter/id и отправляет существующие
+`ui.presentation.state` и `ui.presentation.description` из Navigation.
+Локально проверено выделение «Крышные террасы» по IDL_AR_TER; Play после новой
+сборки не подтверждён. Подробности: PANELS.md.
+После внешнего выбора кнопка Navigation прокручивается в видимую часть строки;
+это локальное действие без нового события. Подтверждено в браузере и тесте,
+Unreal Play после новой сборки не проверен.
+
+### 30.10.2026 — выбор сценической точки в INFO подтверждён пользователем
+
+После восстановления открывающей кавычки в Append пользователь сообщил, что
+клик по точке сцены работает. Существующий `IdelSelectScenePoint({pointId})`
+вызывается на BrowserNavigation с динамическим Point ID; API выбирает объект по
+`cameraCoordinates`, и соответствующая кнопка INFO активируется. Это сообщение
+пользователя о Play, число проверенных точек неизвестно. Показ описания в
+BrowserSaved, отдельные Accessed None и packaged build не подтверждены этой
+проверкой. См. PANELS.md, раздел «подтверждение после исправления кавычки».
+### Динамические названия точек (30.10.2026)
+
+`BrowserSession`: `window.IdelPublishPointLabels()` читает разделы и объекты API
+и публикует сообщения `IDEL_POINT_LABEL:` + JSON `{pointId,label}` для
+однозначных `cameraCoordinates`. Это отдельный console-префикс, не событие
+`IDEL:`. При ошибке публикуется `IDEL_POINT_LABEL_ERROR:`, после успешной
+обработки — `IDEL_POINT_LABELS_DONE:` со счётчиками. Существующий Blueprint
+принимает имена через `HandlePointLabel`; вызов публикации и все подписи в Play
+ещё проверить. `ui.presentation.description` передаётся из BrowserNavigation
+в BrowserEnvironment; Blueprint relay и итоговое отображение требуют проверки в Play.
+
+`IDEL_POINT_LABEL:` с 30.10.2026 публикуется автоматически после завершения
+стартовой загрузки BrowserSession. Повторный `IdelPublishPointLabels()` нужен
+только для маркеров, созданных после начальной отправки. В Unreal не проверено.
+
+### 31.10.2026 — ui.presentation.description подтверждено в Play
+
+Рабочий relay: BrowserNavigation `On Console Message` → проверка
+`"method":"ui.presentation.description"` → удаление `IDEL:` →
+`window.IdelWidget.handleMessage(<полный JSON>);` на BrowserEnvironment
+(`panel=fourLeft`). Пользователь подтвердил, что карточка работает. Постоянный
+тестовый `setState({title,description,visible:true})` не является рабочим relay:
+он не передаёт динамические параметры и не позволяет скрыть карточку.
+
+### 05.11.2026 — нативный toolbar и session reset подтверждены пользователем
+
+В Unreal Editor/Play подтверждены `INFO → Saved → Apartments → Home`, повторные
+клики, кресты, возврат камеры и чистый повторный вход. Home вызывает
+`BP_OrbitCameraPawn.Go Home(Instant=false)`. При `session.ended` сбрасываются
+`MainUiMode=None`, `CenterUiMode=None` и active-состояния Navigation, Favorites,
+Apartments и Home. Compile, два PIE-прогона и Output Log подтверждены без
+ошибок. Packaged build не проверен.
+
+## 09.11.2026 — data.response больше не выбирает первую локацию
+
+Загрузка `data.response` в `BrowserNavigation` только заполняет список глав.
+Автоматический `selectChapter(first)` удалён: он ошибочно отправлял
+`scene.requestPresentationCamera` сразу после старта игры. Камера и первая группа
+теперь выбираются только явным кликом/командой `openNavigation()`.
+
+## 09.11.2026 — категории INFO выключены по умолчанию
+
+После выбора локации `state.categories` начинается пустым: ни одна категория
+инфраструктуры не имеет активного состояния. Неактивная категория использует
+пришедшие из админки `iconUrl` и `iconBg`; при ручном выборе кнопка получает
+ярко-зелёный `var(--primary)` и, если задан, `iconActiveUrl`. Передача цвета и
+иконки для 3D-точек пока не менялась.
+
+## 09.11.2026 — `scene.setInfrastructure` передаёт точки категорий
+
+Для `LOC` категория берётся из поля элемента `category`, а не из camera ID.
+При переключении категории событие `scene.setInfrastructure` содержит
+`categories` и `cameraCoordinates` — объединённую строку ID точек через `|`.
+Например: `{categories:["study"],cameraCoordinates:"ED08|ED12"}`. Это поле
+позволяет Blueprint разобрать ID обычным Parse Into Array без обхода JSON-массива.
+Камера переключается только событием `scene.requestPresentationCamera` для
+верхнего уровня локации. Проверка Unreal Play ещё не выполнена.
+
+При входе в `LOC` BrowserNavigation также отправляет `scene.setInfrastructure` с `categories: []` и `cameraCoordinates: ""`. Такой же пакет уходит при снятии последней категории. Клик по точке сцены сохраняет категории, когда пользователь уже в `LOC`.
+
+`IDEL_POINT_LABEL:` от BrowserSession сохраняет `{pointId,label}`. Для точек `LOC` добавлены строковые поля `category`, `iconBg`, `pointIconUrl`, `pointIconActiveUrl`. Данные берутся из соответствующей категории API. Пустая строка означает, что значение цвета или URL отсутствует. Чтение новых полей в Unreal пока не подключено.
+
+## Галерея — локальная реализация 13.11.2026
+
+| Источник / элемент | Событие и параметры | Действие | Статус Unreal |
+|---|---|---|---|
+| BrowserSaved (`fourCenter`), выбор изображения | `ui.gallery.viewer.open {items:[{id,title,image,detailImage,sort?}],index}` | Просит открыть выбранный слайд. Индекс начинается с 0; массив сохраняет порядок списка. | Исходники отправляют; пересылка и показ BrowserSession в Blueprint не подтверждены. |
+| BrowserSession (`fourFullscreen` или `session`), кнопка закрытия/Escape | `ui.gallery.viewer.close {}` | Закрывает Vue-слайдер, просит восстановить предыдущую видимость браузеров. | Исходники отправляют; обработка Blueprint не подтверждена. |
+| BrowserSaved, закрытие списка | `ui.panel.close {panel:'fourCenter',view:'gallery'}` | Просит закрыть центральную панель. | Существующую ветку и сброс активной кнопки галереи требуется сверить. |
+
+`window.IdelWidget.handleMessage(message)` в BrowserSaved принимает `ui.gallery`, в BrowserSession — `ui.gallery.viewer.open`. События передаются через стандартный `IDEL:` JSON; передачу между Web Browser и управление их видимостью обеспечивает Unreal. В автономном режиме слайдер открывается локально и эти два события не отправляет. Перелистывание и выбор миниатюры локальные. Данные демонстрационные, пока `galleryApi` не включён; серверный API, Play и packaged build не проверены.

@@ -74,10 +74,20 @@ const path = require('node:path');
     await page.evaluate(() => {
       window.testCommands = [];
       window.addEventListener('idel-command', event => window.testCommands.push(event.detail));
-      IdelWidget.setState({minutes: 720, season: 'winter', weather: 'rain'});
+      IdelWidget.setState({minutes: 720, season: 'summer', weather: 'rain'});
     });
     assert.equal(await page.locator('#clock').textContent(), '12:00');
-    assert.equal(await page.locator('[data-season="winter"]').getAttribute('aria-pressed'), 'true');
+    for (const next of ['autumn', 'summer']) {
+      await page.locator('.seasons [data-season="winter"]').click();
+      assert.equal(await page.locator('.seasons [data-season="winter"]').getAttribute('aria-pressed'), 'true');
+      assert.equal(await page.locator('.seasons button:visible').count(), 3);
+      assert.equal(await page.locator('.weather').count(), 0);
+      assert.equal(await page.locator('.winter-mode').textContent().then(text => text.trim()), 'Зимний режим');
+      assert.deepEqual(await page.evaluate(() => testCommands.at(-1).params), { season: 'winter' });
+      await page.locator(`.seasons [data-season="${next}"]`).click();
+      assert.equal(await page.locator('.winter-mode').count(), 0);
+      assert.equal(await page.locator('[data-weather="rain"]').getAttribute('aria-pressed'), 'true');
+    }
     await page.locator('[data-weather="clear"]').click();
     assert.equal(await page.evaluate(() => testCommands.at(-1).method), 'scene.setWeather');
     await page.locator('#visibility').click();

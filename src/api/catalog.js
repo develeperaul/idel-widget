@@ -1,15 +1,15 @@
 import { throughDataGateway } from './dataGateway.js';
-const configuredBase = window.IdelConfig?.apiBaseUrl || (location.protocol === 'file:' ? 'http://idel.yes-project.ru/api' : '/api');
+const configuredBase = window.IdelConfig?.apiBaseUrl || (location.protocol === 'file:' ? 'https://idel.yes-project.ru/api' : '/api');
 export const apiBase = new URL(configuredBase.replace(/\/$/, '') + '/', location.href);
 
 export async function catalogRequest(path, { signal, token, method = 'GET', body } = {}) {
   return throughDataGateway(path, { signal, token, method, body }, catalogRequestDirect);
 }
 
-export async function catalogRequestDirect(path, { signal, token, method = 'GET', body } = {}) {
+export async function catalogRequestDirect(path, { signal, token, method = 'GET', body, cache } = {}) {
   if (token && apiBase.protocol !== 'https:' && !(apiBase.protocol === 'http:' && window.IdelConfig?.allowHttpSession === true)) throw new Error('Authenticated API requires HTTPS');
   const response = await fetch(new URL(path, apiBase), {
-    signal, method, credentials: 'omit', headers: { Accept: 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    signal, method, cache, credentials: 'omit', headers: { Accept: 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}) },
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
   if (response.status === 204) return null;
@@ -30,8 +30,8 @@ export function mediaUrl(value, screenshot = false) {
 export const emptyApartmentFilters = () => ({ section: null, rooms: [], features: [], floorFrom: null, floorTo: null, areaFrom: null, areaTo: null, priceFrom: null, priceTo: null, number: '' });
 export function propertyQuery(filters, page = 1) {
   const query = new URLSearchParams({ type: 'apartment', limit: '100', page: String(page) });
-  // Include published reserved/sold units so Unreal can render the status legend.
-  for (const status of ['available', 'reserved', 'sold']) query.append('status[]', status);
+  // The apartment list is a sales list: reserved and sold units must not enter it.
+  query.append('status[]', 'available');
   for (const [key, value] of Object.entries(filters)) {
     if (Array.isArray(value)) value.forEach(item => query.append(`${key}[]`, String(item)));
     else if (value !== null && value !== '') query.set(key, String(value));
@@ -39,10 +39,10 @@ export function propertyQuery(filters, page = 1) {
   return query.toString();
 }
 
-export async function loadProperties(filters, signal) {
+export async function loadProperties(filters, signal, request = catalogRequest) {
   const result = [];
   for (let page = 1; ; page++) {
-    const data = await catalogRequest(`properties?${propertyQuery(filters, page)}`, { signal });
+    const data = await request(`properties?${propertyQuery(filters, page)}`, { signal });
     if (!Array.isArray(data.items) || !data.meta || typeof data.meta.hasNext !== 'boolean') throw new Error('Неверный ответ каталога');
     result.push(...data.items);
     if (!data.meta.hasNext) return result;

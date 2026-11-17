@@ -8,9 +8,9 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 RUNTIME_FILES = (
     "index.html", "widget.css", "session.css", "location.css",
-    "project.css", "apartments.css", "saved.css", "build/app.js",
+    "project.css", "apartments.css", "saved.css", "layout.css", "four-browsers.css", "build/app.js", "build/idel-widget.css",
 )
-DOCUMENTS = ("README.md", "PANELS.md", "EVENTS.md", "DATA_CACHE.md")
+DOCUMENTS = ("README.md", "PANELS.md", "EVENTS.md", "DATA_CACHE.md", "APARTMENT_VIEWS.md", "SEPARATE_PANELS.md", "FOUR_BROWSERS.md")
 
 
 def main() -> int:

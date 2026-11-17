@@ -1,7 +1,7 @@
 <script setup>
 import ApartmentIcon from './ApartmentIcon.vue';
 import { apartmentTitle, priceText, mediaUrl, numberText } from '../api/catalog.js';
-defineProps({ state: Object, hasSession: Boolean });
+defineProps({ state: Object, hasSession: Boolean, showCapture: { type: Boolean, default: true } });
 const emit = defineEmits(['details', 'favorite', 'tour', 'windowView', 'close', 'closeCapture', 'retry']);
 </script>
 <template>
@@ -20,7 +20,7 @@ const emit = defineEmits(['details', 'favorite', 'tour', 'windowView', 'close', 
         <p v-if="state.favoriteError" class="apt-error" role="alert">{{ state.favoriteError }}</p>
       </template>
     </section>
-    <section v-if="state.screenshot || state.capturePending || state.captureError" class="apt-capture glass" aria-label="Снимок экрана">
+    <section v-if="showCapture && (state.screenshot || state.capturePending || state.captureError)" class="apt-capture glass" aria-label="Снимок экрана">
       <p class="apt-muted" role="status">{{ state.capturePending ? 'Создание снимка…' : state.captureError || 'Скриншот сохранён' }}</p>
       <img v-if="state.screenshot" :src="state.screenshot.url" alt="Снимок сцены, полученный из Unreal">
       <button @click="emit('closeCapture')">Закрыть <ApartmentIcon name="close" /></button>

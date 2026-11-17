@@ -88,7 +88,7 @@ const metadata = {options:{section:[{value:154,label:'Секция 2'}],rooms:[{
  await page.locator('[data-action="ui.apartment.details"]').click();
  await page.getByRole('dialog').waitFor();
  assert.ok(await page.getByRole('dialog').getByText('Уточняется',{exact:true}).count()>=4);
- assert.equal(await page.getByRole('button',{name:'Без мебели',exact:true}).isDisabled(),true);
+ assert.equal(await page.getByRole('button',{name:'Без мебели',exact:true}).count(),0);
  await page.screenshot({path:'/private/tmp/idel-apartments-details.png'});
  await page.keyboard.press('Escape');await page.getByRole('dialog').waitFor({state:'hidden'});
  await page.evaluate(async()=>{commands.length=0;const slow=IdelApartments.select({id:99});await IdelApartments.select({id:2});await slow;});
@@ -102,6 +102,7 @@ const metadata = {options:{section:[{value:154,label:'Секция 2'}],rooms:[{
  await page.evaluate(()=>IdelApartments.select({id:1}));
  for(const width of [375,768,1440,1920,3840]) {
   await page.setViewportSize({width,height:width===3840?2160:1080});
+  await page.waitForFunction(() => window.IdelLayout?.getState().width === innerWidth);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),`overflow ${width}`);
   await page.screenshot({path:`/private/tmp/idel-apartments-${width}.png`,fullPage:true});
  }
@@ -175,11 +176,13 @@ const metadata = {options:{section:[{value:154,label:'Секция 2'}],rooms:[{
  assert.ok(await listPage.locator('.gallery-grid img').first().evaluate(img=>img.naturalWidth)>0);
  await listPage.screenshot({path:'/private/tmp/idel-gallery-1920.png'});
  await listPage.setViewportSize({width:3840,height:2160});
+ await listPage.waitForFunction(() => window.IdelLayout?.getState().width === innerWidth);
  const galleryBox=await listPage.getByRole('region',{name:'Галерея'}).boundingBox();
  assert.ok(galleryBox.x>=1000 && galleryBox.x+galleryBox.width<=3840);
  assert.ok(await listPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
  await listPage.screenshot({path:'/private/tmp/idel-gallery-3840.png'});
  await listPage.setViewportSize({width:1920,height:1080});
+ await listPage.waitForFunction(() => window.IdelLayout?.getState().width === innerWidth);
  await listPage.getByRole('button',{name:'Открыть изображение 1',exact:true}).click();
  await listPage.getByRole('dialog',{name:'Просмотр галереи'}).waitFor();
  await listPage.getByRole('button',{name:'Следующее изображение'}).click();

@@ -1,0 +1,65 @@
+/* A single logical desktop canvas, including fixed/teleported overlays. */
+html[data-idel-layout=uniform]{overflow:hidden}
+html[data-idel-layout=uniform] body{position:absolute;left:0;top:0;width:var(--idel-width);height:var(--idel-height);transform:scale(var(--idel-scale));transform-origin:top left;overflow:hidden}
+html[data-idel-layout=uniform] #presentation{height:100%;min-height:0}
+html[data-idel-layout=uniform] .top{width:297px}
+html[data-idel-layout=uniform] .bottom{width:294px}
+/* Keep API descriptions above the bottom toolbar; the text remains scrollable. */
+html[data-idel-layout=uniform] #presentation>.top.has-description .project-description{max-height:calc(var(--idel-height) - 521px);overflow-y:auto}
+
+.full-apartment-filters:has(>.apt-floor-nav){position:relative}
+.full-apartment-filters>.apt-floor-nav{
+  position:absolute;top:0;left:calc(100% + 4px);
+  max-height:clamp(180px,calc(100 * var(--idel-vh,1vh) - 525px),546px);
+}
+@media(min-width:2500px){
+  :where(html:not([data-idel-layout=uniform])) .full-apartment-filters>.apt-floor-nav{max-height:clamp(180px,calc(50 * var(--idel-vh,1vh) - 525px),546px)}
+}
+@media(max-width:1100px){
+  :where(html:not([data-idel-layout=uniform])) .full-apartment-filters>.apt-floor-nav{position:static;height:520px;max-height:none;margin-top:4px}
+}
+
+/* Compact panels use the same internal spacing and typography as the canvas. */
+html[data-idel-layout=uniform] body[data-panel=environment] .top{width:100%}
+html[data-idel-layout=uniform] body[data-panel=toolbar] .bottom{width:100%}
+html[data-idel-layout=uniform] body[data-panel=navigation] .location-view{height:100%}
+html[data-idel-layout=uniform] body[data-panel=navigation] .location-controls{height:100%;justify-content:flex-end;gap:12px}
+html[data-idel-layout=uniform] body[data-panel=navigation] .location-chapters{grid-template-columns:repeat(6,minmax(0,1fr));padding:20px;gap:8px;overflow:visible}
+html[data-idel-layout=uniform] body[data-panel=navigation] .location-route{display:block}
+html[data-idel-layout=uniform] body[data-panel=navigation] .location-chapter{font-size:12px;line-height:9px}
+html[data-idel-layout=uniform] body[data-panel=navigation] .location-category{gap:12px;padding:10px 14px;font-size:14px}
+html[data-idel-layout=uniform] .isolated-description{height:100%}
+html[data-idel-layout=uniform] .isolated-description .project-description{padding:24px}
+
+/* Independent apartment browsers: their canvas contains only the named part. */
+body[data-panel^=apartment]{background:transparent;overflow:hidden}
+body[data-panel^=apartment] #presentation{position:relative;width:100%;height:100%;min-height:0}
+body[data-panel=apartmentFilters] .apartment-filters{width:100%;height:100%;max-height:none}
+body[data-panel=apartmentSections] .apt-section-switcher{left:0;bottom:0;transform:none;width:100%;max-width:none}
+body[data-panel=apartmentStatus] .apt-status-legend{left:0;top:0;right:auto;bottom:auto;width:100%;height:100%;justify-content:center}
+body[data-panel=apartmentCard] .apartment-card-stack{left:0;top:0;right:auto;width:100%;max-height:100%}
+body[data-panel=apartmentList] .apt-list{inset:0;width:100%;max-width:none;height:100%;max-height:none}
+body[data-panel=apartmentFloors] .apt-floor-sections{inset:0;width:100%;max-width:none;transform:none}
+body[data-panel=apartmentFloors] .apt-floor-nav{position:absolute;top:0;left:0;max-height:100%}
+
+/* Combined browsers have intrinsic content height. Never scale from height. */
+body:is([data-panel=apartmentLeft],[data-panel=apartmentRight]) .apartment-dynamic-viewport{width:max-content;max-height:var(--panel-max-height);overflow-y:auto;overflow-x:hidden}
+.apartment-dynamic-content{width:max-content;display:flex;align-items:flex-start;gap:8px}
+.apartment-dynamic-content[hidden]{display:none}
+.apartmentLeft .apartment-filters{width:297px;height:auto;min-height:0;max-height:none;flex:none}
+.apartmentLeft .apt-filter-scroll{flex:none;overflow:visible}
+.apartment-dynamic-content.apartmentLeft .apt-floor-nav,.apartment-dynamic-content.apartmentLeft .vertical-selector-main{height:auto}
+.apartment-dynamic-content.apartmentLeft .vertical-selector-options{flex:none;min-height:0;max-height:360px}
+.apartmentLeft .apt-floor-sections{position:relative;inset:auto;width:121px;padding:12px;flex:none;transform:none;border-radius:8px}
+.apartmentLeft .apt-floor-sections p{font-size:11px}
+.apartmentLeft .apt-floor-sections>div{gap:4px}
+.apartmentLeft .apt-floor-sections button{font-size:11px;padding:6px}
+.apartment-right-stack{width:227px;display:flex;flex-direction:column;gap:6px}
+.apartmentRight .apartment-card-stack{position:static;width:100%;max-height:none;overflow:visible;transform:none}
+.apartmentRight .apartment-card-stack:empty{display:none}
+.apartment-stack-notice{padding:12px;display:flex;flex-direction:column;gap:10px;flex:none}
+.apartment-stack-notice>img{width:100%;height:114px;object-fit:contain}
+.apartment-stack-notice>button{height:34px;width:100%;font-size:11px;gap:8px}
+.apartment-notice-property{display:flex;gap:8px;align-items:center}
+.apartment-notice-property img{width:32px;height:48px;object-fit:contain}
+.apartment-notice-property p{font-size:11px;margin:0;line-height:1.5}

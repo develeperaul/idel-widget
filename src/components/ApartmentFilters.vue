@@ -2,9 +2,13 @@
 import { computed, ref, watch } from 'vue';
 import ApartmentIcon from './ApartmentIcon.vue';
 import { emptyApartmentFilters, numberText } from '../api/catalog.js';
+import { send } from '../bridge.js';
 const props = defineProps({ state: Object });
-const emit = defineEmits(['filter', 'mode', 'retry']);
-const numberOpen = ref(false);
+const emit = defineEmits(['filter', 'mode', 'retry', 'search']);
+function requestNumberSearch() {
+  send('ui.apartments.search.open');
+  emit('search');
+}
 const options = computed(() => props.state.metadata?.options || {});
 const bounds = computed(() => props.state.metadata?.bounds || {});
 function toggle(key, value) { const list = props.state.filters[key]; emit('filter', { [key]: list.includes(value) ? list.filter(item => item !== value) : [...list, value] }); }
@@ -51,8 +55,10 @@ const roomLabel = value => value === 0 ? 'С' : `${value}К`;
     </div>
     <div class="apt-filter-footer">
       <div class="apt-modes" role="group" aria-label="Способ выбора квартиры"><button v-for="[mode,label,icon] in [['facade','Фасад','facade'],['floors','Этажи','floors'],['list','Списком','list']]" :key="mode" :data-apartment-mode="mode" :aria-pressed="state.mode === mode" @click="emit('mode',mode)"><ApartmentIcon :name="icon" />{{ label }}</button></div>
-      <div class="apt-filter-actions"><button @click="emit('filter',emptyApartmentFilters())"><ApartmentIcon name="reset" />Сбросить</button><button :aria-expanded="numberOpen" @click="numberOpen = !numberOpen"><ApartmentIcon name="search" />По номеру</button></div>
-      <form v-if="numberOpen" class="apt-number-search" @submit.prevent="emit('filter', {number:$event.target.elements.number.value})"><input name="number" aria-label="Номер квартиры" :value="state.filters.number" maxlength="64" placeholder="Номер квартиры"><button type="submit">Найти</button></form>
+      <div class="apt-filter-actions">
+        <button type="button" @click="emit('filter', emptyApartmentFilters())"><ApartmentIcon name="reset" />Сбросить</button>
+        <button type="button" aria-haspopup="dialog" @click="requestNumberSearch"><ApartmentIcon name="search" />По номеру</button>
+      </div>
       <p class="apt-muted" role="status">{{ state.loading ? 'Загрузка квартир…' : `Найдено: ${state.items.length}` }}</p>
     </div>
   </section>

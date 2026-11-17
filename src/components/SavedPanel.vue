@@ -52,7 +52,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKey));
           <div v-if="group.items.length" class="saved-grid">
             <article v-for="item in group.items" :key="`${group.id}-${item.id}`" class="saved-card">
               <div class="saved-card-head"><div><h3>{{ item.residentialComplex?.name || '«Идель. Квартал на Сенной»' }}</h3><p>{{ item.section?.name || 'Секция —' }} · Этаж {{ item.floor ?? '—' }} · №{{ item.number ?? item.id }}</p></div><button :aria-label="`Удалить из избранного №${item.number ?? item.id}`" :disabled="state.favoriteBusy" @click="emit('favorite', item)"><ApartmentIcon name="favorite" /></button></div>
-              <div class="saved-card-image"><img v-if="mediaUrl(item.apartment?.planImage)" :src="mediaUrl(item.apartment.planImage)" :alt="`Планировка №${item.number ?? item.id}`"><span v-else>Планировка пока недоступна</span></div>
+              <div class="saved-card-image"><img v-if="mediaUrl(item.type === 'apartment' ? item.apartment?.planImage : item.image)" :src="mediaUrl(item.type === 'apartment' ? item.apartment?.planImage : item.image)" :alt="`Планировка №${item.number ?? item.id}`"><span v-else>Планировка пока недоступна</span></div>
               <p class="saved-card-title">{{ group.id === 'apartment' ? apartmentTitle(item) : group.title.slice(0, -1) }}</p>
               <p class="saved-card-price">{{ priceText(item.price) }}</p>
               <button v-if="group.id === 'apartment'" class="saved-card-details" @click="emit('openApartment', item.id)">Подробнее</button>

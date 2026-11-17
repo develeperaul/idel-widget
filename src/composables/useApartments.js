@@ -11,7 +11,18 @@ export function useApartments() {
   let sessionToken = '', listController, metadataController, detailController, captureTimer, captureSequence = 0, pendingCapture = null, readyRevision = null, resultsRevision = null, notifyResults = false;
 
   const snapshot = () => ({ mode: state.mode, floorView: state.floorView, filters: copy(state.filters), selectedId: state.selectedId, detailsOpen: state.detailsOpen, revision: state.revision });
-  const sceneItems = () => state.items.map(item => ({ id: item.id, sceneObjectKey: item.sceneObjectKey || null, rooms: item.apartment?.rooms ?? null, status: item.status, floor: item.floor, sectionId: item.section?.id ?? null }));
+  const sceneItems = () => state.items.map(item => ({
+    id: item.id,
+    sceneObjectKey: item.sceneObjectKey || null,
+    rooms: item.apartment?.rooms ?? null,
+    status: item.status,
+    floor: item.floor,
+    sectionId: item.section?.id ?? null,
+    // Unreal receives the same media that came from the catalog, including all gallery images.
+    image: mediaUrl(item.image),
+    gallery: Array.isArray(item.gallery) ? item.gallery.map(mediaUrl).filter(Boolean) : [],
+    planImage: mediaUrl(item.apartment?.planImage),
+  }));
   function highlightIfReady() {
     if (state.active && notifyResults && readyRevision === state.revision && resultsRevision === state.revision) {
       send('scene.apartments.highlight', { revision: state.revision, items: sceneItems(), selectedId: state.selectedId });
@@ -33,7 +44,7 @@ export function useApartments() {
   async function loadMetadata() {
     metadataController?.abort(); metadataController = new AbortController();
     const query = new URLSearchParams({ type: 'apartment' });
-    ['available', 'reserved', 'sold'].forEach(status => query.append('status[]', status));
+    query.append('status[]', 'available');
     const data = await catalogRequest(`properties/filters?${query}`, { signal: metadataController.signal });
     if (!data.options || !data.bounds) throw new Error('Неверный ответ фильтров');
     state.metadata = data;
@@ -46,7 +57,8 @@ export function useApartments() {
     try {
       const items = await loadProperties(copy(state.filters), listController.signal);
       if (revision !== state.revision || !state.active) return;
-      state.items = items; resultsRevision = revision;
+      // Keep this guard even if an upstream cache or API ignores the status query.
+      state.items = items.filter(item => item?.status === 'available'); resultsRevision = revision;
       if (state.mode === 'floors' && state.filters.section) {
         const available = [...new Set(items.map(item => item.floor).filter(Number.isInteger))].sort((a,b) => b-a);
         if (!available.includes(state.floorView)) state.floorView = available[0] ?? null;
@@ -107,11 +119,12 @@ export function useApartments() {
     send('scene.apartments.floor', { revision: state.revision, sectionId: state.filters.section, floor: state.floorView, items });
   }
   function setFloor(floor, notify = true) {
-    if (!state.active || state.mode !== 'floors' || !state.filters.section || !Number.isInteger(floor) || !state.items.some(item => item.floor === floor && (!state.filters.section || item.sectionId === state.filters.section))) return false;
+    if (!state.active || state.mode !== 'floors' || !state.filters.section || !Number.isInteger(floor) || !state.items.some(item => item.floor === floor && item.section?.id === state.filters.section)) return false;
     state.floorView = floor;
     if (notify) announceFloor();
     return true;
   }
+  function clearFloor() { state.floorView = null; }
   async function select({ id, sceneObjectKey } = {}, notify = false) {
     if (!state.active) return false;
     if (id === null) { clearSelection(notify); return true; }
@@ -251,9 +264,10 @@ export function useApartments() {
     if (next.filters) await setFilters(next.filters, false);
     if (next.mode) setMode(next.mode, false);
     if (Number.isInteger(next.floorView)) setFloor(next.floorView, false);
-    if ('selectedId' in next) await select({ id: next.selectedId });
+    if (next.floorView === null && state.mode !== 'floors') clearFloor();
+    if ('selectedId' in next && (next.selectedId !== state.selectedId || next.selectedId !== null && !state.selected)) await select({ id: next.selectedId });
     if (typeof next.detailsOpen === 'boolean' && state.selected) state.detailsOpen = next.detailsOpen;
   }
   onUnmounted(() => { close(false); clearTimeout(captureTimer); });
-  return { state, hasSession, snapshot, open, close, refresh, loadMetadata, setFilters, setMode, setFloor, select, details, closeDetails, capture, beginCapture, clearCapture, setScreenshot, loadScreenshot, removeScreenshot, getMaterials, setMaterials, resetMaterials, sceneReady, setSessionToken, toggleFavorite, requestView, restore };
+  return { state, hasSession, snapshot, open, close, refresh, loadMetadata, setFilters, setMode, setFloor, clearFloor, select, details, closeDetails, capture, beginCapture, clearCapture, setScreenshot, loadScreenshot, removeScreenshot, getMaterials, setMaterials, resetMaterials, sceneReady, setSessionToken, toggleFavorite, requestView, restore };
 }

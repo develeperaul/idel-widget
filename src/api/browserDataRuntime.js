@@ -7,9 +7,9 @@ import { loadSessionManagers, realSessionEnabled } from './session.js';
 export function createBrowserDataRuntime(panel) {
   const isolated = panel !== 'full';
   const enabled = isolated && window.IdelConfig?.dataMode !== 'standalone' && new URLSearchParams(location.search).get('data') !== 'standalone';
-  if (!enabled) return { api: { role:'standalone' }, start() {}, dispose() {} };
+  if (!enabled) return { api: { role:'standalone', read:catalogRequestDirect }, start() {}, dispose() {} };
   let stopped=false;
-  if (panel === 'session') {
+  if (panel === 'session' || panel === 'fourFullscreen') {
     const handling = new Set();
     const cache=createSessionCache({
       timeoutMs: window.IdelConfig?.dataRequestTimeoutMs || 15000,
