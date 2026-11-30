@@ -807,6 +807,16 @@ Promise и обновляет интерфейс без исходящих ко�
 
 ## 10. Этажи, галерея, сохранённое и завершение сессии
 
+28.11.2026 — выбор типа недвижимости: `ui.catalog.type {type:'apartment'|'parking'|'storage',mode:'facade'|'list'}`; состояние для relay также содержит `ui.apartments.state.params.apartments.propertyType`. В квартире фильтры прежние; в паркинге — `size` (S/M/L), `features[]`, площадь и цена; в кладовых — площадь и цена. При выборе парковок и кладовых автоматически открыт `list`; затем доступны переключатели фасада и этажей и поиск по номеру выбранного типа. Квартирные `scene.apartments.query/results/highlight` для этих типов не отправляются. Для Browser-владельца и Browser списка требуется существующий relay состояния; принятие `propertyType`, открытие списка, visibility и Play в Blueprint не подтверждены. XL/E пока недоступны: действующий API их не принимает.
+
+28.11.2026 — вкладки списка «Квартиры», «Машино-места», «Кладовые» переключают `propertyType`, сбрасывают несовместимые фильтры и оставляют `mode:'list'`. При смене отправляются `ui.catalog.type {type,mode:'list'}`, `scene.apartments.mode {mode:'list'}` и снимок `ui.apartments.state` с `apartments.propertyType`. В одном браузере фильтр обновляется локально; для отдельных Browser требуется передать снимок из Browser списка в Browser фильтров через `IdelWidget.applyApartmentState(params)`. Передача проверена между страницами Chrome вручную в тесте, подключение Blueprint и Play не подтверждены.
+
+28.11.2026: кнопки отправки в Telegram и МАКС открывают локальный диалог `ShareQrDialog` с QR-кодами, экспортированными из Figma, и переключением между каналами и E-mail; новых событий Unreal нет. QR — статичные элементы макета: привязка к текущей сессии и отправка материалов ботами не реализованы и не проверены.
+
+28.11.2026: карточка квартиры в «Сохранённом» использует `ApartmentListCard`. Крестик избранного и «Подробнее» сохраняют прежние команды. Кнопки «3D-тур» и «Вид из окна» в отдельном BrowserSaved отправляют `ui.saved.openApartment` с `{id,action:'tour'}` и `{id,action:'window'}` соответственно; обработка параметра `action` в Blueprint не подтверждена и требует подключения. В полном Browser используются существующие действия выбора квартиры, тура и вида. Chrome подтвердил отправку обоих пакетов, Unreal Play не проверен.
+
+28.11.2026: кнопка «Выбор квартир» в пустом «Сохранённом» в BrowserSaved/fourCenter отправляет последовательно `ui.panel.close` с `{panel,view:'saved'}` и `ui.apartments` с `{mode:'facade',filters}`. Для показа фильтра Unreal должен обработать оба существующих события; в полном Browser переход выполняется локально через существующий сценарий квартир. Chrome проверен; маршрутизация в Blueprint и Play не проверены. Отправка по E-mail, Telegram и МАКС по-прежнему не подключена.
+
 | Элемент | Событие для Unreal | Локальное действие |
 | --- | --- | --- |
 | Секция в режиме «Этажи» | `scene.apartments.query`, затем `results` и `floor` | Обновляет фильтр и выбирает верхний доступный этаж. |
@@ -1039,3 +1049,86 @@ Apartments и Home. Compile, два PIE-прогона и Output Log подтв�
 | BrowserSaved, закрытие списка | `ui.panel.close {panel:'fourCenter',view:'gallery'}` | Просит закрыть центральную панель. | Существующую ветку и сброс активной кнопки галереи требуется сверить. |
 
 `window.IdelWidget.handleMessage(message)` в BrowserSaved принимает `ui.gallery`, в BrowserSession — `ui.gallery.viewer.open`. События передаются через стандартный `IDEL:` JSON; передачу между Web Browser и управление их видимостью обеспечивает Unreal. В автономном режиме слайдер открывается локально и эти два события не отправляет. Перелистывание и выбор миниатюры локальные. Данные демонстрационные, пока `galleryApi` не включён; серверный API, Play и packaged build не проверены.
+## 17.11.2026 — повторный клик по разделу презентации
+
+Каждый клик по `.location-chapter` отправляет одну команду `ui.selectChapter` с `{chapter}` через `IDEL:` и `idel-command`. При клике по активной вкладке виджет сбрасывает выбранную точку и отправляет `ui.presentation.description` с `target: null` и `visible: false`. BrowserNavigation отправляет `scene.requestPresentationCamera` с `scope: 'chapter'`, `target: null` и `cameraCoordinates` раздела из `presentation/chapters`. Фильтры категорий при повторном клике сохраняются. Unreal Play ещё не проверен.
+
+## 19.11.2026 — подключение галереи к нативному тулбару
+
+По коду App.vue и PresentationPanel.vue список галереи открывается на BrowserSaved/fourCenter через Execute Javascript с `window.IdelWidget.setState({view:"gallery",hidden:false});`, затем Set Visibility Visible. Вызов из On Gallery Request (WBP_Toolbar), Target браузера = BrowserSaved. Клик по изображению в fourCenter отправляет `ui.gallery.viewer.open` с `{items,index}`. В On Console Message(BrowserSaved) полный пакет после снятия IDEL: передать в `window.IdelWidget.handleMessage(JSON);` на BrowserSession/fourFullscreen, затем показать BrowserSession. Закрытие просмотра отправляет `ui.gallery.viewer.close` из BrowserSession; соответствующая ветка скрывает BrowserSession (Collapsed) в рабочей сессии. Закрытие списка отправляет `ui.panel.close {panel:"fourCenter",view:"gallery"}` из BrowserSaved; скрыть BrowserSaved и сбросить Active кнопки Gallery. Для BrowserSaved сохранить маршрут ui.panel.resize с B=BrowserSaved. Подключение по инструкции ещё не подтверждено в Play. Проверить открытие, клик изображения, закрытие просмотра с возвратом в список, закрытие списка и повторный цикл.
+
+
+22.11.2026: user reports relay ui.apartments.state from BrowserSaved to BrowserSession works: apartment appears in Favorites. On reopening apartment selection/list, heart is not selected; other views suspected but not verified. Prior user log fourCenter contained favorites apartment 1248. Hypothesis: fourLeft ui.apartments.state used by OpenApartmentList may carry stale empty materials and overwrite center; not established. Next diagnostic inspect existing Print/message when opening list, specifically fourLeft mode=list materials.favorites; diagram output/portable-widget/17-favorite-reopen-check.png. Actual packet and installed version unknown. New fix not yet applied.
+
+
+22.11.2026: пользователь предоставил фактический лог OpenApartmentList: ui.apartments.state, panel=fourLeft, view=apartments, apartments.mode=list, materials.favorites=[] и screenshots=[] после добавления квартиры 1248 и подтверждённого открытия Favorites. Это подтверждает, что исходящий fourLeft содержит пустые материалы. Ранее показанная схема OpenApartmentList передаёт полный пакет в BrowserSaved; установленная версия и время фактического применения пакета требуют проверки. Вероятная причина сброса сердечка — перезапись materials более старым fourLeft, не считать полностью доказанной до изоляции. Пользователь подтвердил успешное появление квартиры в Favorites после relay fourCenter -> BrowserSession. Синхронизация обратно и остальных экранов, серверное сохранение и packaged build не подтверждены.
+
+
+22.11.2026: user confirmed OpenApartmentList Append updated per output/portable-widget/18-favorite-list-materials.png, compiled and saved; favorite heart stays selected on reopening list in Play. Current route: ui.apartments.state fourCenter -> BrowserSession; fourLeft list packet forwarded to BrowserSaved after deleting params.materials from local copy, preserving center materials. User previously confirmed apartment appears in Favorites. Other views, removal, late packets, authenticated API and packaged build remain unverified.
+
+
+23.11.2026: user reports clicking Podrobno from apartment list hides widget and details do not open. BrowserSession/fullscreen ownership and `ui.apartment.details` {id} receiver exist in local source; actual installed runtime and Blueprint routing/visibility not established. Proposed diagnostic screenshot output/portable-widget/19-details-check.png: in BrowserSaved OnConsoleMessage find ui.apartment.details, check original message ID, preserve existing branch; do not assume fullscreen set visibility or fabricate source. No fix or successful Play confirmed.
+
+
+23.11.2026: user supplied actual BrowserSaved diagnostic log: IDEL:{"id":"idel_10","method":"ui.apartment.details","params":{"id":1248}}. Event delivery and ID confirmed by user log, not fullscreen delivery. Proposed WBP_IdelPreview BrowserSaved Switch case ui.apartment.details -> Execute Javascript Target BrowserSession Script Text Append(window.IdelWidget.handleMessage(, Replace(original Message, IDEL:, empty), );) -> SetVisibility BrowserSession Visible; preserve background list and MainUiMode. Diagram output/portable-widget/20-details-open.png. Compile/Save, loading selected apartment, rendering, close/return and favorite state in Play unconfirmed; verify z-order and installed runtime.
+
+
+23.11.2026: user confirms ui.apartment.details and ui.apartments.state share Execute Javascript to BrowserSession, with conditional visibility for details; fullscreen apartment details open in Play and favorite state is present. User reports BrowserSaved hides on card opening; whether UMG visibility changes, list content is suppressed by Vue, and whether close returns list remain unverified. Exact implemented Branch wiring and Save not independently inspected.
+
+
+## 23.11.2026 — список остаётся под подробной карточкой
+
+В текущих Vue-исходниках fourCenter продолжает отображать список при detailsOpen=true и не устанавливает inert/aria-hidden на центр; fullscreen BrowserSession остаётся отдельным верхним модальным браузером. Режимы полного интерфейса сохраняют прежнюю модальность. Локально пройдены npm run build, npm test, node panels.test.cjs, node four-browsers.test.cjs: проверено сохранение .apt-list, видимости и состояния inert центра при открытии деталей, отдельное открытие/закрытие полноэкранной карточки. Unreal Play, точный ZOrder/visibility BrowserSaved и возврат управления после закрытия ещё не проверены. Браузерная проверка не подтверждает цепочки Blueprint. После установки остановить Play, сохранить копию текущего Content/idel-widget, распаковать полный runtime-архив непосредственно в эту папку с заменой файлов, затем Play: гостевой вход → список → прокрутить → Подробно → закрыть крестом; список и положение прокрутки должны сохраниться, сердце и клики работать. Если BrowserSaved скрыт в UMG или закрытие BrowserSession не возвращает список, отдельно сверить обработчики и не выдавать браузерный тест за Play.
+
+
+23.11.2026: user installed idel-widget-2026-11-23-details-preserve-list-full.zip and reports Play: closing fullscreen apartment details does not return apartment list. Adding favorite from details does not immediately update list; Favorites contains it, and after reopening list through filters heart is updated. Both observations are user-reported Play; actual BrowserSaved UMG visibility, close event routing and details-to-center relay need inspection. Browser-only test passed before install but did not reproduce Blueprint visibility/routing. Do not claim fixed. Next inspect WBP_IdelPreview On Console Message BrowserSession ui.apartment.details.close -> CloseSession and ui.apartments.state routing. Packaged build unverified.
+
+
+23.11.2026 screenshots 10:26:14/49: BrowserSession OnConsoleMessage -> ReadMethod -> Branch -> Switch on String, ui.apartment.details.close -> CloseSession. CloseSession(Method:String) -> SetVisibility(BrowserSession, Collapsed) -> Switch on String(Method); details.close case free, as are search.close/gallery.close. Proposed details.close -> Branch(CenterUiMode == ApartmentList using existing type) True -> Execute Javascript Target BrowserSaved window.IdelWidget.setState({apartments:{detailsOpen:false}}); -> SetVisibility BrowserSaved Visible. False unchanged. Diagram output/portable-widget/21-details-close-list.png. Newly installed 2026-11-23 runtime; user reports list not restored and favorite update delayed. This change is proposed, not compiled or Play tested. Origin guard prevents opening list from Saved/search; async state and UI mode/cross-browser favorite remain to verify.
+
+
+23.11.2026: user confirms CloseSession details.close guard CenterUiMode ApartmentList -> BrowserSaved setState apartments.detailsOpen=false -> SetVisibility Visible compiled and works in Play; exact screenshot after edit not independently inspected. Next proposed BrowserSession OnConsoleMessage ui.apartments.state -> ExecuteJavascript Target BrowserSaved, Script Text Append A=window.IdelWidget.setState({materials:(, B=original Message without IDEL:, C=).params.materials});. Only materials copied to avoid changing list view; source and existing ui.apartments.state case need verify. Diagram output/portable-widget/22-details-favorite-sync.png. Open card, favorite toggle, close and list immediate update, remove/reopen/other users and packaged build not yet confirmed.
+
+
+23.11.2026: user confirms BrowserSession ui.apartments.state -> Execute Javascript BrowserSaved setState({materials:(JSON).params.materials}) connected and compiled; after favorite change in details the list updates immediately in Play. The previous step list restoration was also user-confirmed. Exact add/remove coverage, retention on reopening, other four-browser directions, real authenticated server persistence and packaged build remain unverified. Diagram output/portable-widget/22-details-favorite-sync.png.
+
+
+23.11.2026: user reports successful Play check: add apartment from list, open details, remove favorite in details, close details, heart off in list, apartment absent from Favorites, reopen list via filters and heart remains off. User-reported Play confirmation; authenticated server persistence, other screens and packaged build separately unverified. Current runtime idel-widget-2026-11-23-details-preserve-list-full.zip per prior installation.
+
+- Восстановление профиля (локально): `ui.apartments.state` от BrowserSession несёт `params.materials.status` (loading/error/ready), `favorites`, `screenshots`. BrowserSaved передаёт запрос повтора тем же методом с `{panel,materialsRetry:true}` в BrowserSession. `ui.saved.removeScreenshot` для загруженного снимка несёт `{id,serverId}`; карточка остаётся до серверного подтверждения. Токен в события не входит. Рабочий Blueprint для новой последовательности Play не проверялся.
+
+- Клиентское избранное: `ui.apartments.state` от BrowserSaved к BrowserSession допускает `{panel,favoriteChange:{type,id,present}}`, где `present` — ожидаемое состояние после записи. Обратное `ui.apartments.state` содержит подтверждённые `params.materials.favorites` и `favoriteBusy/favoriteError`. Bearer остаётся у BrowserSession. Обмен проверен локально в Chrome. Unreal Play ещё не проверен.
+
+- PNG из Unreal: `IdelApartments.applyScreenshotUpload({id,captureId,url})` вызывается в BrowserSession после проверенного HTTP 200/201. Подтверждённый снимок заменяет локальный по Capture ID, сохраняет serverId и пересылается BrowserSaved через `ui.apartments.state`. Bearer передаётся привязанному нативному объекту и не добавляется к событиям. Chrome с заглушкой прошёл, CEF и Unreal Play ещё не проверены.
+
+- `session.started` у BrowserSession (panel=session/fourFullscreen): в сообщении `IDEL:` для Blueprint дополнительно передаются `params.sessionToken` и `params.screenshotUploadUrl` для реального клиента; для гостя строки пустые. Сессионное DOM-событие, `IdelSession.getState()` и сообщения BrowserSaved токен не включают. Исходное сообщение с токеном не печатать и не пересылать. `session.ended`: очистить обе переменные Blueprint. Реальная пересылка в Unreal Play пока не проверена.
+
+- Удаление серверного снимка: `ui.saved.removeScreenshot` от BrowserSaved несёт `{id,serverId}`, где `serverId` — числовой ID файла Bitrix. WBP_IdelPreview передаёт весь пакет в `window.IdelWidget.handleMessage(...)` у BrowserSession. Он выполняет Bearer DELETE `/api/client/screenshots/{serverId}`; только после 204 удаляет карточку и передаёт обновлённое `params.materials` в BrowserSaved через `ui.apartments.state`. При ошибке карточка остаётся, появляется сообщение для повтора. Для локального снимка без serverId событие остаётся `{id}`, HTTP-запроса нет. Blueprint/Play ещё не проверены.
+
+26.11.2026: пользователь подтвердил удаление серверного снимка в Unreal и в рабочем Битриксе после обновления виджета. Для штатного режима вернуть Append.A = `window.IdelWidget.handleMessage(` в BrowserSaved и снять временный логгер `IDEL_SHOT_DELETE_DIAG:` по [схеме](../output/screenshot-upload/WBP_IdelPreview-screenshot-delete-cleanup.png). Обратная передача ui.apartments.state остаётся. Повторный вход, Play после очистки и packaged build отдельно не подтверждены.
+# 27.11.2026 — локальная подготовка точки фасада
+
+При открытии квартир загружается `GET /api/properties/filters?type=apartment&status[]=available`; при выборе `filters.section` локальный виджет сопоставляет числовой ID с `options.section[].value`. Если `facadeViewpointId` заполнен, событие `scene.apartments.query` содержит `context: {facadeViewpointId: "IDL_K1_S2", viewName: "Overview"}`. При отсутствии секции или ID `context` пуст. Запоздавший ответ для старой ревизии не отправляет устаревший выбор. 27.11.2026 рабочий API возвращает ID для секций со свободными квартирами; отдельный Chrome-предпросмотр с реальным API подтвердил события для секций 2 и 5 и отсутствие запроса `/api/sections` в этом сценарии. Node-тест с заглушкой API, сборка, тесты сессии и панелей прошли; установка сборки в Unreal, приём события в Blueprint и Play не подтверждены.
+
+
+28.11.2026 — в фильтре две кнопки: «Квартиры» и «Паркинг и кладовые»; вторая открывает парковки, вкладки списка переключают парковки и кладовые. «Фасад», «Этажи», «Сбросить» и «По номеру» доступны для всех типов. Поиск отправляет `ui.apartments.search.open {type:"parking"|"storage"}`, для квартир сохраняется `{}`; BrowserSession принимает событие через `handleMessage`, запрашивает каталог указанного типа и показывает найденные карточки. `scene.apartments.mode {mode}` и снимок `ui.apartments.state` отправляются при переключении режима; обработка сценой для парковок и кладовых в Unreal не подтверждена.
+
+28.11.2026: карточки парковок и кладовых в списке, поиске и «Сохранённом» используют общий `SavedPropertyCard`. Кнопка избранного вызывает существующее действие избранного с `{type,id}`; новые события в Unreal не добавлены. Проверено в Chrome с fixture API; Play не проверен.
+
+29.11.2026: навигация страниц списка квартир, машиномест и кладовых использует общий `BasePagination`. Первая/предыдущая/номер/следующая/последняя страницы изменяют локальную страницу списка; отдельное событие Unreal не отправляется. Во время загрузки блокируются карточки и пагинация, выбранные вкладки и закрытие остаются доступны. Новый внешний контракт событий не добавлен. Chrome с fixture API и задержанными ответами проверен; Unreal Play не проверен.
+
+29.11.2026: крестик списка квартир при наличии выбранной квартиры снимает выделение через `scene.apartments.select {id:null,sceneObjectKey:null}`, затем переключает режим через `scene.apartments.mode {mode:'facade'}`. Снимок `ui.apartments.state` содержит `selectedId:null`; он должен передаваться между отдельными Browser по существующему relay. Уведомление об избранном и сохранённые материалы не удаляются. Проверено в Chrome с фикстурами и имитацией relay для `apartmentList` → `apartmentRight`; подключение этой передачи в Unreal Play не проверено.
+
+30.11.2026: `OfflineDialog` пока доступен только через браузерный `?preview=offline`; крестик и «Продолжить» закрывают локальный предпросмотр, внешних событий нет. Автоматическое определение сети и Unreal-интеграция не реализованы.
+# Сообщение о потере связи в BrowserSession — 30.11.2026
+
+`window.IdelWidget.setConnectivity({available:false/true})` показывает/скрывает
+окно в `session` или `fourFullscreen`, не меняя экран и сессию. Крестик и
+«Продолжить» вызывают `window.ue.idelconnectivity.dismiss()`; при отсутствии
+нативного объекта отправляется `ui.connectivity.dismiss` с пустыми параметрами.
+Нативный мост и fallback в Blueprint не подключены и не проверены в Unreal.
+
+30.11.2026: ссылка «Согласием на обработку персональных данных» в регистрации
+открывает `ConsentDialog` внутри BrowserSession; крестик и Escape закрывают его.
+Это локальное действие без отдельного события Unreal. Чекбокс не меняется при
+просмотре документа; он проверяется при регистрации как раньше.

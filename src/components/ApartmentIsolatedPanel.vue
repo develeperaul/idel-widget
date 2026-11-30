@@ -113,7 +113,7 @@ defineExpose({
     <div v-if="combined" class="apartment-dynamic-viewport" :style="{'--panel-max-height': sizing.maxHeight.value + 'px'}">
       <div ref="content" class="apartment-dynamic-content" :class="panel">
         <template v-if="panel === 'apartmentLeft'">
-          <ApartmentFilters :state="state" @filter="apartments.setFilters" @mode="apartments.setMode" @retry="retry" />
+          <ApartmentFilters :state="state" @filter="apartments.setFilters" @property-type="apartments.setPropertyType" @mode="apartments.setMode" @retry="retry" />
           <ApartmentFloors v-if="state.mode === 'floors'" :state="state" @filter="apartments.setFilters" @floor="apartments.setFloor" @collapse="apartments.clearFloor(); apartments.setMode('facade')" />
         </template>
         <ApartmentRightStack v-else :state="state" :has-session="apartments.hasSession.value"
@@ -122,12 +122,12 @@ defineExpose({
           @retry="apartments.select({id:state.selectedId})" />
       </div>
     </div>
-    <ApartmentFilters v-if="panel === 'apartmentFilters'" :state="state" @filter="apartments.setFilters" @mode="apartments.setMode" @retry="retry" />
+    <ApartmentFilters v-if="panel === 'apartmentFilters'" :state="state" @filter="apartments.setFilters" @property-type="apartments.setPropertyType" @mode="apartments.setMode" @retry="retry" />
     <ApartmentSceneControls v-if="parts[panel] && (panel !== 'apartmentList' || overlayVisible)" :parts="parts[panel]" :state="state" :preview="false" :has-session="apartments.hasSession.value"
-      @filter="apartments.setFilters" @floor="apartments.setFloor" @select="apartments.select($event, true)"
-      @details="listAction($event, 'details')" @favorite="apartments.toggleFavorite($event.id)"
+      @filter="apartments.setFilters" @property-type="apartments.setPropertyType($event, true, {keepList: true})" @floor="apartments.setFloor" @select="apartments.select($event, true)"
+      @details="listAction($event, 'details')" @favorite="apartments.toggleFavorite($event)"
       @tour="listAction($event, 'tour')" @window-view="listAction($event, 'window')"
-      @close-list="apartments.setMode('facade')" @floor-close="apartments.clearFloor(); apartments.setMode('facade')" @close="close" />
+      @close-list="apartments.closeList" @floor-close="apartments.clearFloor(); apartments.setMode('facade')" @close="close" />
     <ApartmentCard v-if="panel === 'apartmentCard'" :state="state" :has-session="apartments.hasSession.value"
       @details="apartments.details" @favorite="apartments.toggleFavorite()" @tour="apartments.requestView('tour')"
       @window-view="apartments.requestView('window', {viewIndex:2})" @close="apartments.select({id:null}, true)"

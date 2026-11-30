@@ -1,4 +1,5 @@
 <script setup>
+import CloseButton from './CloseButton.vue';
 import { ref, onMounted, onUnmounted } from 'vue';
 import GalleryViewer from './GalleryViewer.vue';
 import { catalogRequest, mediaUrl } from '../api/catalog.js';
@@ -30,7 +31,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKey));
 </script>
 <template>
   <section class="gallery-panel glass" aria-label="Галерея">
-    <header class="gallery-header"><div><h1>Галерея</h1><p>{{ useApi ? 'Изображения проекта' : '«Описательный текст»' }}</p></div><button aria-label="Закрыть галерею" @click="emit('close')"><img src="assets/gallery-list-close.svg" alt=""></button></header>
+    <header class="gallery-header"><div><h1>Галерея</h1><p>{{ useApi ? 'Изображения проекта' : '«Описательный текст»' }}</p></div><CloseButton label="Закрыть галерею" @click="emit('close')" /></header>
     <p v-if="loading" role="status">Загрузка галереи…</p>
     <p v-else-if="error" class="apt-error" role="alert">{{ error }} <button @click="loadGallery">Повторить</button></p>
     <p v-else-if="!items.length" role="status">Изображений пока нет.</p>

@@ -2,10 +2,13 @@
 import { ref, computed, nextTick, onMounted, onUnmounted } from 'vue';
 import WelcomeScreen from './components/WelcomeScreen.vue';
 import GalleryViewer from './components/GalleryViewer.vue';
+import OfflineDialog from './components/OfflineDialog.vue';
+import ConsentDialog from './components/ConsentDialog.vue';
 import SessionForm from './components/SessionForm.vue';
 import PresentationPanel from './components/PresentationPanel.vue';
 import ApartmentIsolatedPanel from './components/ApartmentIsolatedPanel.vue';
 import { send } from './bridge.js';
+import { apiBase } from './api/catalog.js';
 import { saveSessionArchive, listSessionArchives, getSessionArchive, deleteSessionArchive } from './api/localArchive.js';
 import { createBrowserDataRuntime } from './api/browserDataRuntime.js';
 import { createScenePointSelector } from './api/scenePointSelection.js';
@@ -27,7 +30,20 @@ const cacheStatus = ref(null);
 const cacheReadyCount = computed(() => cacheStatus.value?.tasks.filter(task=>task.state==='ready').length || 0);
 const cacheHasErrors = computed(() => cacheStatus.value?.tasks.some(task=>task.state==='error') || false);
 function onCacheStatus(event) { cacheStatus.value = event.detail; }
-const previewView = panel === 'full' && query.get('mode') !== 'unreal' && query.has('view') ? query.get('view') : null;
+const offlinePreview = ref(panel === 'full' && query.get('mode') !== 'unreal' && query.get('preview') === 'offline');
+const consentPreview = ref(panel === 'full' && query.get('mode') !== 'unreal' && query.get('preview') === 'consent');
+const connectivityUnavailable = ref(false);
+function setConnectivity(value) {
+  if (!sessionOwner || typeof value?.available !== 'boolean') return false;
+  connectivityUnavailable.value = !value.available;
+  return true;
+}
+function dismissConnectivity() {
+  const native = window.ue?.idelconnectivity;
+  if (native && typeof native.dismiss === 'function') native.dismiss();
+  else send('ui.connectivity.dismiss', {});
+}
+const previewView = panel === 'full' && query.get('mode') !== 'unreal' ? (query.get('view') || (offlinePreview.value || consentPreview.value ? 'home' : null)) : null;
 const screen = ref(isolated || previewView ? 'presentation' : 'welcome');
 const galleryViewer = ref(null);
 const session = ref(null);
@@ -103,22 +119,29 @@ async function reset({ save = true } = {}) {
 async function finish(value) {
   clientPhone.value = value.phone || null;
   session.value = { mode: value.mode, mock: value.mock, manager: value.manager, client: value.client?.id ? { id: value.client.id } : null };
-  if (value.token) presentation.value.apartmentApi.setSessionToken(value.token);
+  if (value.token) presentation.value.apartmentApi.setSessionToken(value.token, { profile: value.mode === 'manager' && !!value.client?.id });
   screen.value = sessionOwner ? 'complete' : 'presentation';
   presentation.value.setState({ hidden: false });
   const snapshot = JSON.parse(JSON.stringify(session.value));
   window.dispatchEvent(new CustomEvent('idel-session', { detail: snapshot }));
-  send('session.started', snapshot);
+  const uploadSession = sessionOwner && !value.mock && value.mode === 'manager' && value.client?.id
+    && apiBase.protocol === 'https:' && /^[a-f0-9]{64}$/.test(value.token || '');
+  send('session.started', snapshot, sessionOwner ? {
+    sessionToken: uploadSession ? value.token : '',
+    screenshotUploadUrl: uploadSession ? new URL('client/screenshots', apiBase).href : '',
+  } : null);
   await nextTick();
   if (screen.value === 'presentation') presentation.value.focus();
 }
 onMounted(() => {
-  if(sessionOwner)window.addEventListener('idel-cache-status',onCacheStatus);
+  if (sessionOwner) {
+    window.addEventListener('idel-cache-status', onCacheStatus);
+  }
   if (previewView) presentation.value.setState({ view: previewView });
   document.body.classList.toggle('preview', !isolated && query.get('mode') !== 'unreal');
   document.body.dataset.panel = panel;
   if (group) document.body.dataset.fourRole = group.role;
-  window.IdelWidget = { getState: () => ({ ...presentation.value.getState(), ...(group ? { panel, screen: screen.value } : {}) }), setState: setWidgetState, applyApartmentState: value => group ? applyFourApartmentState(value) : presentation.value.applyApartmentState?.(value), publishApartmentState: () => presentation.value.publishApartmentState?.(), selectObject: value => presentation.value.selectPresentationObject(value), openNavigation: () => presentation.value.openNavigation?.() ?? false, ...(group || sessionOwner ? { handleMessage: handleFourMessage } : {}) };
+  window.IdelWidget = { getState: () => ({ ...presentation.value.getState(), ...(group ? { panel, screen: screen.value } : {}) }), setState: setWidgetState, ...(sessionOwner ? { setConnectivity } : {}), applyApartmentState: value => group ? applyFourApartmentState(value) : presentation.value.applyApartmentState?.(value), publishApartmentState: () => presentation.value.publishApartmentState?.(), selectObject: value => presentation.value.selectPresentationObject(value), openNavigation: () => presentation.value.openNavigation?.() ?? false, ...(group || sessionOwner || panel === 'saved' ? { handleMessage: handleFourMessage } : {}) };
   window.IdelLayout = { getState: layout.getState };
   window.IdelApartments = presentation.value.apartmentApi;
   window.IdelData = dataRuntime.api;
@@ -159,10 +182,28 @@ async function handleFourMessage(raw) {
   }
   if (message.method === 'ui.gallery' && group?.role === 'center') return setWidgetState({ view: 'gallery', hidden: false });
   if (message.method === 'ui.apartments.search.open' && sessionOwner) {
-    return setWidgetState({ apartmentSearchOpen: true });
+    return setWidgetState({ apartmentSearchOpen: true, apartmentSearchType: value.type });
   }
   if (message.method === 'data.request') return sessionOwner ? dataRuntime.api.handleRequest?.(value) : false;
   if (message.method === 'data.response') return dataRuntime.api.receive?.(value) ?? false;
+  if (message.method === 'ui.saved.removeScreenshot') {
+    return sessionOwner ? presentation.value.apartmentApi.requestScreenshotRemoval(value) : false;
+  }
+  if (message.method === 'ui.apartments.state' && value.favoriteChange) {
+    return sessionOwner && ['saved', 'fourCenter', 'fourLeft', 'fourNavigation'].includes(value.panel)
+      ? presentation.value.apartmentApi.changeProfileFavorite(value.favoriteChange) : false;
+  }
+  if (message.method === 'ui.apartments.state' && value.materialsRetry === true) {
+    return sessionOwner && ['saved', 'fourCenter'].includes(value.panel)
+      ? presentation.value.apartmentApi.reloadMaterials() : false;
+  }
+  if (panel === 'saved' && message.method === 'ui.apartments.state' && value.panel === 'session') {
+    return setWidgetState({ materials: value.materials });
+  }
+  if (panel === 'saved' && message.method === 'session.ended') {
+    presentation.value.apartmentApi.resetMaterials();
+    return setWidgetState({ view: 'home', hidden: false });
+  }
   if (!group) return false;
   if (message.method === 'ui.apartments.state') return applyFourApartmentState(value);
   if (message.method === 'ui.presentation.state' && ['left', 'navigation'].includes(group.role)) return setWidgetState(value);
@@ -177,6 +218,9 @@ onUnmounted(() => { disposed = true; panelRuntime?.dispose(); if (group) delete 
 </script>
 
 <template>
+  <OfflineDialog v-if="offlinePreview" @close="offlinePreview = false" />
+  <ConsentDialog v-if="consentPreview" @close="consentPreview = false" />
+  <OfflineDialog v-if="connectivityUnavailable" server-unavailable @close="dismissConnectivity" />
   <GalleryViewer v-if="galleryViewer" :items="galleryViewer.items" :initial-index="galleryViewer.index" @close="galleryViewer = null; send('ui.gallery.viewer.close', {})" />
   <WelcomeScreen ref="welcome" :hidden="screen !== 'welcome'" @start="start" />
   <SessionForm ref="form" :hidden="screen !== 'session'" @close="reset" @enter="finish" />

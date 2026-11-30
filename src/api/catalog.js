@@ -2,16 +2,17 @@ import { throughDataGateway } from './dataGateway.js';
 const configuredBase = window.IdelConfig?.apiBaseUrl || (location.protocol === 'file:' ? 'https://idel.yes-project.ru/api' : '/api');
 export const apiBase = new URL(configuredBase.replace(/\/$/, '') + '/', location.href);
 
-export async function catalogRequest(path, { signal, token, method = 'GET', body } = {}) {
-  return throughDataGateway(path, { signal, token, method, body }, catalogRequestDirect);
+export async function catalogRequest(path, { signal, token, method = 'GET', body, expectedStatus } = {}) {
+  return throughDataGateway(path, { signal, token, method, body, expectedStatus }, catalogRequestDirect);
 }
 
-export async function catalogRequestDirect(path, { signal, token, method = 'GET', body, cache } = {}) {
+export async function catalogRequestDirect(path, { signal, token, method = 'GET', body, cache, expectedStatus } = {}) {
   if (token && apiBase.protocol !== 'https:' && !(apiBase.protocol === 'http:' && window.IdelConfig?.allowHttpSession === true)) throw new Error('Authenticated API requires HTTPS');
   const response = await fetch(new URL(path, apiBase), {
     signal, method, cache, credentials: 'omit', headers: { Accept: 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}) },
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
+  if (expectedStatus && response.ok && response.status !== expectedStatus) throw new Error(`Unexpected HTTP status: ${response.status}`);
   if (response.status === 204) return null;
   const data = await response.json();
   if (!response.ok) throw new Error(data.error?.message || `Ошибка загрузки (${response.status})`);
@@ -28,8 +29,9 @@ export function mediaUrl(value, screenshot = false) {
 }
 
 export const emptyApartmentFilters = () => ({ section: null, rooms: [], features: [], floorFrom: null, floorTo: null, areaFrom: null, areaTo: null, priceFrom: null, priceTo: null, number: '' });
-export function propertyQuery(filters, page = 1) {
-  const query = new URLSearchParams({ type: 'apartment', limit: '100', page: String(page) });
+export const emptyPropertyFilters = type => type === 'apartment' ? emptyApartmentFilters() : ({ features: [], areaFrom: null, areaTo: null, priceFrom: null, priceTo: null, ...(type === 'parking' ? { size: null } : {}) });
+export function propertyQuery(filters, page = 1, type = 'apartment') {
+  const query = new URLSearchParams({ type, limit: '100', page: String(page) });
   // The apartment list is a sales list: reserved and sold units must not enter it.
   query.append('status[]', 'available');
   for (const [key, value] of Object.entries(filters)) {
@@ -39,10 +41,10 @@ export function propertyQuery(filters, page = 1) {
   return query.toString();
 }
 
-export async function loadProperties(filters, signal, request = catalogRequest) {
+export async function loadProperties(filters, signal, request = catalogRequest, type = 'apartment') {
   const result = [];
   for (let page = 1; ; page++) {
-    const data = await request(`properties?${propertyQuery(filters, page)}`, { signal });
+    const data = await request(`properties?${propertyQuery(filters, page, type)}`, { signal });
     if (!Array.isArray(data.items) || !data.meta || typeof data.meta.hasNext !== 'boolean') throw new Error('Неверный ответ каталога');
     result.push(...data.items);
     if (!data.meta.hasNext) return result;

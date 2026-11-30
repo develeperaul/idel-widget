@@ -1,4 +1,5 @@
 <script setup>
+import CloseButton from './CloseButton.vue';
 import { ref, watch } from 'vue';
 import ApartmentCard from './ApartmentCard.vue';
 import ApartmentIcon from './ApartmentIcon.vue';
@@ -31,7 +32,7 @@ watch(() => props.state.screenshots.map(item => item.id), (ids, previous = []) =
         <img v-if="mediaUrl(notice.item.apartment?.planImage)" :src="mediaUrl(notice.item.apartment.planImage)" alt="Планировка">
         <p>{{ apartmentTitle(notice.item) }}<br><strong>{{ priceText(notice.item.price) }}</strong></p>
       </div>
-      <button @click="dismiss(notice.key)">Закрыть <ApartmentIcon name="close" /></button>
+      <CloseButton text="Закрыть" @click="dismiss(notice.key)" />
     </article>
     <section v-if="state.capturePending || state.captureError" class="apartment-stack-notice glass" role="status">{{ state.capturePending ? 'Создание снимка…' : state.captureError }}</section>
   </div>

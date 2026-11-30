@@ -1,4 +1,5 @@
 <script setup>
+import CloseButton from './CloseButton.vue';
 import { computed, ref, onMounted, onUnmounted, watch, nextTick } from 'vue';
 import ApartmentIcon from './ApartmentIcon.vue';
 import { apartmentTitle, priceText, numberText, mediaUrl } from '../api/catalog.js';
@@ -23,7 +24,7 @@ const rows = computed(() => item.value ? [
   ['Секция', item.value.section?.name], ['Этаж', `${item.value.floor ?? '—'}/${item.value.apartment?.totalFloors ?? '—'}`],
   ['Срок сдачи',item.value.completion?.label], ['Срок передачи',item.value.apartment?.handover?.label], ['Квартира',item.value.number ? `№ ${item.value.number}` : null],
   ['Жилая площадь',item.value.apartment?.livingArea != null ? `${numberText(item.value.apartment.livingArea)} м²` : null], ['Общая площадь', `${numberText(item.value.area)} м²`],
-  ['Отделка',item.value.apartment?.finish], ['Жилой квартал',item.value.residentialComplex?.name || 'Идель. Квартал на Сенной'], ['Акция',item.value.apartment?.promotion],
+  ['Отделка',item.value.apartment?.finish], ['Жилой квартал',item.value.residentialComplex?.name], ['Акция',item.value.apartment?.promotion],
 ] : []);
 let previousFocus;
 function keydown(event) {
@@ -46,7 +47,7 @@ onUnmounted(() => { if (previousFocus?.isConnected) previousFocus.focus(); });
 </script>
 <template>
   <div ref="root" class="apartment-details" role="dialog" aria-modal="true" aria-label="Подробная карточка квартиры" @keydown="keydown">
-    <button class="apt-details-close" @click="emit('close')"><ApartmentIcon name="close" />Закрыть</button>
+    <CloseButton class="apt-details-close" text="Закрыть" @click="emit('close')" />
     <div class="apt-details-body glass">
       <section class="apt-details-info">
         <p v-if="state.selectionLoading" role="status">Обновление данных…</p><p v-if="state.selectionError" class="apt-error" role="alert">{{ state.selectionError }}</p>

@@ -1,0 +1,25 @@
+import assert from 'node:assert/strict';
+globalThis.window = { IdelConfig: { apiBaseUrl: 'https://example.test/api' }, dispatchEvent(event) { commands.push(event.detail); } };
+globalThis.location = { href: 'https://example.test/', protocol: 'https:' };
+globalThis.CustomEvent = class { constructor(type, options) { this.type = type; this.detail = options.detail; } };
+const commands = [];
+const { setDataGateway } = await import('./src/api/dataGateway.js');
+const { useApartments } = await import('./src/composables/useApartments.js');
+let resolveMetadata;
+setDataGateway(path => {
+  if (path.startsWith('properties/filters?')) return new Promise(resolve => { resolveMetadata = resolve; });
+  if (path.startsWith('properties?')) return Promise.resolve({ items: [], meta: { hasNext: false, totalPages: 1 } });
+  throw new Error(`Unexpected request ${path}`);
+});
+const apartments = useApartments();
+const opening = apartments.open();
+const selecting = apartments.setFilters({ section: 21 });
+resolveMetadata({ options: { section: [{ value: 21, facadeViewpointId: ' IDL_K1_S2 ' }] }, bounds: {} });
+await Promise.all([opening, selecting]);
+const queries = commands.filter(item => item.method === 'scene.apartments.query');
+assert.equal(queries.length, 1, 'A delayed old request must not emit an outdated selection');
+assert.equal(queries[0].params.filters.section, 21);
+assert.deepEqual(queries[0].params.context, { facadeViewpointId: 'IDL_K1_S2', viewName: 'Overview' });
+await apartments.setFilters({ section: null });
+assert.deepEqual(commands.filter(item => item.method === 'scene.apartments.query').at(-1).params.context, {});
+console.log('PASS: section ID is matched to its overview point, including delayed data and reset.');

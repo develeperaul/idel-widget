@@ -1,0 +1,103 @@
+const { chromium } = require('playwright');
+const assert = require('node:assert/strict');
+const { pathToFileURL } = require('node:url');
+const path = require('node:path');
+
+(async () => {
+  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
+    await page.route('https://example.test/tall.svg', route => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="800"><rect width="200" height="800" fill="black"/></svg>' }));
+    await page.goto(pathToFileURL(path.join(__dirname, 'index.html')).href + '?data=standalone&mode=unreal&panel=saved');
+    await page.waitForFunction(() => !document.documentElement.hasAttribute('data-saved-preparing'));
+    await page.evaluate(() => { window.commands = []; window.addEventListener('idel-command', e => commands.push(e.detail)); });
+    assert.equal(await page.locator('.saved-zero').count(), 1);
+    for (const [selector, width] of [['.saved-close img', 16], ['.saved-zero-action img', 18]]) {
+      assert.equal(await page.locator(selector).evaluate(el => el.getBoundingClientRect().width), width);
+    }
+    assert.equal(await page.locator('.saved-close').evaluate(el => getComputedStyle(el).borderRadius), '6px');
+    assert.equal(await page.locator('.saved-group, .saved-footer').count(), 0);
+    await page.getByRole('button', { name: 'Выбор квартир' }).click();
+    const events = await page.evaluate(() => commands.map(({ method, params }) => ({ method, params })));
+    assert.deepEqual(events.map(e => e.method), ['ui.panel.close', 'ui.apartments']);
+    assert.equal(events[1].params.mode, 'facade');
+    assert.ok(events[1].params.filters);
+    const apartment = { id: 1, type: 'apartment', number: '17', area: 55, price: 12000000, floor: 4, apartment: { rooms: 2, planImage: 'https://example.test/tall.svg' } };
+    await page.evaluate(apartment => IdelWidget.setState({ view: 'saved', hidden: false, materials: { favorites: [apartment], screenshots: [] } }), apartment);
+    await page.waitForFunction(() => !document.documentElement.hasAttribute('data-saved-preparing'));
+    assert.equal(await page.locator('.saved-zero').count(), 0);
+    const favorite = page.locator('.saved-apartment-card .apt-list-favorite');
+    assert.equal(await favorite.getAttribute('aria-pressed'), 'true');
+    assert.equal(await favorite.locator('svg').evaluate(el => el.getBoundingClientRect().width), 12);
+    assert.equal(await favorite.locator('path').evaluate(el => getComputedStyle(el).fill), 'rgb(5, 6, 6)');
+    await favorite.evaluate(el => el.setAttribute('aria-pressed', 'false'));
+    assert.equal(await favorite.locator('path').evaluate(el => getComputedStyle(el).fill), 'none');
+    await favorite.evaluate(el => el.setAttribute('aria-pressed', 'true'));
+    await page.locator('.saved-apartment-card .apt-list-plan img').evaluate(img => img.decode());
+    const sameCardStyles = await page.evaluate(() => {
+      const saved = document.querySelector('.saved-apartment-card');
+      const clone = saved.cloneNode(true);
+      const host = document.createElement('div');
+      host.style.width = `${saved.getBoundingClientRect().width}px`;
+      host.appendChild(clone); document.body.appendChild(host);
+      const selectors = ['.apt-list-card-heading h2', '.apt-list-card-heading p span', '.apt-list-plan', '.apt-list-card-body h3', '.apt-list-card-actions'];
+      const properties = ['fontSize', 'fontWeight', 'lineHeight', 'margin', 'color'];
+      const same = selectors.every(selector => properties.every(property => getComputedStyle(saved.querySelector(selector))[property] === getComputedStyle(clone.querySelector(selector))[property]));
+      const sameHeight = saved.getBoundingClientRect().height === clone.getBoundingClientRect().height;
+      host.remove(); return same && sameHeight;
+    });
+    assert.equal(sameCardStyles, true);
+    const geometry = await page.evaluate(() => {
+      const img = document.querySelector('.saved-apartment-card .apt-list-plan img').getBoundingClientRect();
+      const title = document.querySelector('.saved-apartment-card .apt-list-card-body').getBoundingClientRect();
+      const footer = getComputedStyle(document.querySelector('.saved-footer'));
+      return { imageBottom: img.bottom, titleTop: title.top, left: footer.borderBottomLeftRadius, right: footer.borderBottomRightRadius };
+    });
+    assert.ok(geometry.imageBottom <= geometry.titleTop);
+    assert.equal(geometry.left, '8px');
+    assert.equal(geometry.right, '8px');
+    await page.getByRole('button', { name: '3D-тур квартиры №17' }).click();
+    assert.deepEqual(await page.evaluate(() => commands.at(-1).params), { id: 1, action: 'tour' });
+    await page.getByRole('button', { name: 'Вид из окна квартиры №17' }).click();
+    assert.deepEqual(await page.evaluate(() => commands.at(-1).params), { id: 1, action: 'window' });
+    assert.deepEqual(await page.locator('.saved-group > h2').allTextContents(), ['Квартиры']);
+    assert.deepEqual(await page.locator('.saved-footer button').allTextContents(), ['Отправить по E-mail', 'Отправить в Telegram', 'Отправить в МАКС']);
+    await page.getByRole('button', { name: 'Отправить в Telegram' }).click();
+    let dialog = page.getByRole('dialog', { name: 'Отправка через Telegram' });
+    assert.equal(await dialog.locator('.share-qr-steps li').count(), 4);
+    assert.ok((await dialog.locator('.share-qr-image').getAttribute('src')).endsWith('telegram-qr.png'));
+    await dialog.locator('.share-qr-image').evaluate(img => img.decode());
+    assert.equal(await dialog.locator('.share-qr-image').evaluate(img => img.naturalWidth), 376);
+    await dialog.getByRole('button', { name: 'Отправить через МАКС' }).click();
+    dialog = page.getByRole('dialog', { name: 'Отправка через МАКС' });
+    assert.equal(await dialog.locator('.share-qr-steps li').count(), 3);
+    assert.ok((await dialog.locator('.share-qr-image').getAttribute('src')).endsWith('max-qr.png'));
+    await dialog.locator('.share-qr-image').evaluate(img => img.decode());
+    assert.equal(await dialog.locator('.share-qr-image').evaluate(img => img.naturalWidth), 376);
+    await dialog.getByRole('button', { name: 'Отправить по E-mail' }).click();
+    const emailDialog = page.getByRole('dialog', { name: 'Отправить на почту' });
+    assert.equal(await emailDialog.count(), 1);
+    assert.equal(await emailDialog.locator('#share-keyboard').getByRole('button', { name: 'Удалить символ' }).locator('img').evaluate(el => getComputedStyle(el).width), '40px');
+    assert.equal(await emailDialog.locator('.session-field-label').innerText(), 'E-mail');
+    assert.equal(await emailDialog.locator('.saved-email-field label').evaluate(el => getComputedStyle(el).marginTop), '0px');
+    assert.ok(await emailDialog.locator('.saved-email-field').evaluate(field => {
+      const box = field.getBoundingClientRect(), label = field.querySelector('.session-field-label').getBoundingClientRect();
+      return Math.abs((box.top + box.bottom - label.top - label.bottom) / 2) < 1;
+    }));
+    assert.equal(await emailDialog.locator('.email-clear').count(), 0);
+    await emailDialog.locator('#share-keyboard').getByRole('button', { name: '@', exact: true }).click();
+    assert.equal(await emailDialog.getByRole('textbox', { name: 'Электронная почта' }).inputValue(), '@');
+    assert.equal(await emailDialog.locator('.email-clear').count(), 1);
+    await emailDialog.locator('.email-clear').click();
+    assert.equal(await emailDialog.getByRole('textbox', { name: 'Электронная почта' }).inputValue(), '');
+    await emailDialog.getByRole('textbox', { name: 'Электронная почта' }).fill('test@example.com');
+    const clear = await emailDialog.locator('.email-clear').boundingBox();
+    await page.mouse.move(clear.x + clear.width / 2, clear.y + clear.height / 2);
+    await page.mouse.down(); await page.waitForTimeout(750); await page.mouse.up();
+    assert.equal(await emailDialog.getByRole('textbox', { name: 'Электронная почта' }).inputValue(), '');
+    await emailDialog.getByRole('checkbox').check();
+    assert.equal(await emailDialog.getByRole('button', { name: 'Отправить', exact: true }).isDisabled(), true);
+    assert.ok((await emailDialog.locator('.saved-consent').innerText()).includes('Согласием на обработку персональных данных'));
+    console.log('PASS saved empty state, populated groups, footer and apartment event');
+  } finally { await browser.close(); }
+})().catch(error => { console.error(error); process.exitCode = 1; });

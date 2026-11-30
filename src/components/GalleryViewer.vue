@@ -1,4 +1,5 @@
 <script setup>
+import CloseButton from './CloseButton.vue';
 import { ref, onMounted, onUnmounted } from 'vue';
 import { Swiper, SwiperSlide } from 'swiper/vue';
 import { Thumbs } from 'swiper/modules';
@@ -17,7 +18,7 @@ onUnmounted(() => document.removeEventListener('keydown', key));
 </script>
 <template>
   <div class="gallery-viewer" role="dialog" aria-modal="true" aria-label="Просмотр галереи">
-    <button class="gallery-viewer-close" @click="emit('close')"><img src="assets/gallery-close.svg" alt=""> Закрыть</button>
+    <CloseButton class="gallery-viewer-close" text="Закрыть" @click="emit('close')" />
     <div class="gallery-viewer-stage">
       <button class="gallery-arrow" aria-label="Предыдущее изображение" @click="main?.slidePrev()"><img src="assets/gallery-arrow-left.svg" alt=""></button>
       <div class="gallery-viewer-content">

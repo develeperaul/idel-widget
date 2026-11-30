@@ -16,13 +16,51 @@ const path = require('node:path');
       await page.evaluate(() => IdelSession.reset());
       await page.screenshot({path: path.join(__dirname, `preview-start-${width}.png`)});
       await page.locator('#start').click();
+      assert.equal(await page.locator('#keyboard .keyboard-key').first().evaluate(el => getComputedStyle(el).borderRadius), '8px');
+      assert.equal(await page.locator('#keyboard').getByRole('button', { name: 'Удалить символ' }).locator('img').evaluate(el => getComputedStyle(el).width), '40px');
+      await page.locator('#phone').blur();
+      assert.ok(await page.locator('.phone-field').evaluate(field => {
+        const box = field.getBoundingClientRect(), label = field.querySelector('.session-field-label').getBoundingClientRect();
+        return Math.abs((box.top + box.bottom - label.top - label.bottom) / 2) < 1;
+      }));
+      assert.equal(await page.locator('#phone-clear').count(), 0);
+      await page.locator('#phone').focus();
+      assert.equal(await page.locator('#phone').inputValue(), '+7 (');
+      assert.equal(await page.locator('#phone-clear').count(), 0);
       await page.screenshot({path: path.join(__dirname, `preview-login-${width}.png`)});
       await page.locator('#phone').fill(`+7 (999) 123-45-${67 + index}`);
+      assert.equal(await page.locator('#phone-clear').count(), 1);
+      if (index === 0) {
+        await page.locator('#phone-clear').click();
+        assert.equal(await page.locator('#phone').inputValue(), '+7 (999) 123-45-6');
+        const button = await page.locator('#phone-clear').boundingBox();
+        await page.mouse.move(button.x + button.width / 2, button.y + button.height / 2);
+        await page.mouse.down(); await page.waitForTimeout(750); await page.mouse.up();
+        assert.equal(await page.locator('#phone-clear').count(), 0);
+        assert.equal(await page.locator('#phone').inputValue(), '+7 (');
+        await page.locator('#phone').fill('+7 (999) 123-45-67');
+      }
       assert.equal(await page.locator('#manager-toggle').count(), 0);
       await page.getByRole('button', {name:'Войти', exact:true}).click();
       await page.locator('#fio').waitFor({state:'visible'});
+      await page.locator('#fio').blur();
+      assert.ok(await page.locator('.fio-field').evaluate(field => {
+        const box = field.getBoundingClientRect(), label = field.querySelector('.session-field-label').getBoundingClientRect();
+        return Math.abs((box.top + box.bottom - label.top - label.bottom) / 2) < 1;
+      }));
+      assert.equal(await page.locator('#fio-clear').count(), 0);
       assert.equal(await page.locator('#phone').getAttribute('readonly'), '');
       await page.locator('#fio').fill('Иванов Иван Иванович');
+      assert.equal(await page.locator('#fio-clear').count(), 1);
+      if (index === 0) {
+        await page.locator('#fio-clear').click();
+        assert.equal(await page.locator('#fio').inputValue(), 'Иванов Иван Иванови');
+        const button = await page.locator('#fio-clear').boundingBox();
+        await page.mouse.move(button.x + button.width / 2, button.y + button.height / 2);
+        await page.mouse.down(); await page.waitForTimeout(750); await page.mouse.up();
+        assert.equal(await page.locator('#fio-clear').count(), 0);
+        await page.locator('#fio').fill('Иванов Иван Иванович');
+      }
       await page.locator('#manager-toggle').click();
       await page.screenshot({path: path.join(__dirname, `preview-managers-${width}.png`)});
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
@@ -57,10 +95,10 @@ const path = require('node:path');
     await page.locator('#keyboard').getByRole('button', {name:'й', exact:true}).click();
     assert.equal(await page.locator('#phone').inputValue(), '+7 (9');
     await page.getByRole('button', {name:'Удалить символ'}).click();
-    assert.equal(await page.locator('#phone').inputValue(), '');
+    assert.equal(await page.locator('#phone').inputValue(), '+7 (');
     await page.getByRole('button', {name:'Верхний регистр'}).click();
     await page.locator('#keyboard').getByRole('button', {name:'Й', exact:true}).click();
-    assert.equal(await page.locator('#phone').inputValue(), '');
+    assert.equal(await page.locator('#phone').inputValue(), '+7 (');
     await page.locator('#phone').fill('89991234567');
     assert.equal(await page.locator('#phone').inputValue(), '+7 (999) 123-45-67');
     await page.locator('#phone').press('Backspace');

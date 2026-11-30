@@ -15,7 +15,7 @@ const { chromium } = require('playwright');
       const url = new URL(route.request().url());
       let body = { items: [] };
       if (url.pathname.endsWith('/presentation/chapters')) body = { items: [
-        { chapter: 'AR', name: 'Архитектура', cameraCoordinates: 'AR' },
+        { id: 132, chapter: 'AR', name: 'Архитектура', cameraCoordinates: 'AR' },
         { chapter: 'LOC', name: 'Локация', cameraCoordinates: 'LOC' },
       ] };
       if (url.pathname.endsWith('/presentation/objects')) body = url.searchParams.get('chapter') === 'LOC'
@@ -32,6 +32,13 @@ const { chromium } = require('playwright');
     assert.equal((await owner.evaluate(() => window.IdelPublishPointLabels())).published, 1);
     assert.ok(messages.some(value => value === 'IDEL_POINT_LABEL:{"pointId":"IDL_AR_TER","label":"Террасы"}'));
     const nav = await context.newPage();
+    const chapterMessages = [];
+    nav.on('console', message => {
+      const text = message.text();
+      if (text.startsWith('IDEL:{') && text.includes('"method":"ui.selectChapter"')) {
+        chapterMessages.push(JSON.parse(text.slice(5)).params);
+      }
+    });
     await nav.addInitScript(() => { window.collectedCommands = []; window.addEventListener('idel-command', event => window.collectedCommands.push(event.detail)); });
     await nav.goto(base + '?mode=unreal&panel=fourNavigation&data=standalone');
     await nav.waitForFunction(() => typeof window.IdelSelectScenePoint === 'function');
@@ -46,7 +53,17 @@ const { chromium } = require('playwright');
     await environment.locator('.project-description').waitFor({ state: 'visible' });
     assert.equal(await environment.locator('.project-description h2').textContent(), 'Террасы');
     assert.match(await environment.locator('.project-description').innerText(), /Описание из API/);
-    await environment.evaluate(() => window.IdelWidget.handleMessage({method:'ui.presentation.description',params:{visible:false,description:[]}}));
+    await nav.locator('[data-chapter-target="terrace"]').click();
+    assert.equal(await nav.evaluate(() => window.collectedCommands.filter(item => item.method === 'scene.requestPresentationCamera').at(-1).params.cameraCoordinates), 'IDL_AR_TER');
+    await nav.locator('[data-chapter="AR"]').click();
+    const returnToStart = await nav.evaluate(() => ({
+      camera: window.collectedCommands.filter(item => item.method === 'scene.requestPresentationCamera').at(-1).params,
+      description: window.collectedCommands.filter(item => item.method === 'ui.presentation.description').at(-1),
+    }));
+    assert.deepEqual(returnToStart.camera, { chapter: 'AR', scope: 'chapter', id: 132, target: null, cameraCoordinates: 'AR', sceneObjectKey: null });
+    assert.equal(await nav.locator('[data-chapter-target="terrace"]').getAttribute('aria-pressed'), 'false');
+    assert.equal(returnToStart.description.params.target, null);
+    await environment.evaluate(message => window.IdelWidget.handleMessage(message), returnToStart.description);
     await environment.locator('.project-description').waitFor({ state: 'hidden' });
 
     await nav.setViewportSize({ width: 910, height: 180 });
@@ -81,6 +98,16 @@ const { chromium } = require('playwright');
     assert.equal(await tabs.last().getAttribute('aria-pressed'), 'true');
     await tabs.last().click();
     assert.equal(await tabs.last().getAttribute('aria-pressed'), 'false');
+    await tabs.last().click();
+    await nav.evaluate(() => { window.collectedCommands.length = 0; });
+    const activeChapter = nav.locator('[data-chapter="LOC"]');
+    await activeChapter.click();
+    await activeChapter.click();
+    assert.deepEqual(chapterMessages, [{ chapter: 'AR' }, { chapter: 'LOC' }, { chapter: 'LOC' }, { chapter: 'LOC' }]);
+    assert.deepEqual(await nav.evaluate(() => window.collectedCommands
+      .filter(({ method }) => method === 'scene.requestPresentationCamera')
+      .map(({ params }) => [params.scope, params.cameraCoordinates])), [['chapter', 'LOC'], ['chapter', 'LOC']]);
+    assert.equal(await tabs.last().getAttribute('aria-pressed'), 'true', 'reselecting LOC keeps its category');
     console.log('PASS scene content: labels, scene selection, description relay and location category scrolling');
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

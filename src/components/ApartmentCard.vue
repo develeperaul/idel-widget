@@ -1,4 +1,5 @@
 <script setup>
+import CloseButton from './CloseButton.vue';
 import ApartmentIcon from './ApartmentIcon.vue';
 import { apartmentTitle, priceText, mediaUrl, numberText } from '../api/catalog.js';
 defineProps({ state: Object, hasSession: Boolean, showCapture: { type: Boolean, default: true } });
@@ -7,7 +8,7 @@ const emit = defineEmits(['details', 'favorite', 'tour', 'windowView', 'close', 
 <template>
   <aside class="apartment-card-stack" aria-label="Выбранная квартира" aria-live="polite">
     <section v-if="state.selectedId" class="apartment-card glass">
-      <div class="apt-card-top"><div><h2>{{ state.selected?.residentialComplex?.name || 'Идель. Квартал на Сенной' }}</h2><p class="apt-muted" v-if="state.selected">{{ state.selected.section?.name || 'Секция —' }} · Этаж {{ state.selected.floor ?? '—' }} · № {{ state.selected.number ?? '—' }}</p></div><button aria-label="Закрыть выбранную квартиру" @click="emit('close')"><ApartmentIcon name="close" /></button></div>
+      <div class="apt-card-top"><div><h2>{{ state.selected?.residentialComplex?.name || 'ЖК не указан' }}</h2><p class="apt-muted" v-if="state.selected">{{ state.selected.section?.name || 'Секция —' }} · Этаж {{ state.selected.floor ?? '—' }} · № {{ state.selected.number ?? '—' }}</p></div><CloseButton size="compact" label="Закрыть выбранную квартиру" @click="emit('close')" /></div>
       <p v-if="state.selectionLoading" role="status">Загрузка квартиры…</p><p v-if="state.selectionError" class="apt-error" role="alert">{{ state.selectionError }} <button @click="emit('retry')">Повторить</button></p>
       <template v-if="state.selected">
         <img v-if="mediaUrl(state.selected.apartment?.planImage)" class="apt-card-plan" :src="mediaUrl(state.selected.apartment.planImage)" alt="Планировка выбранной квартиры">
@@ -23,7 +24,7 @@ const emit = defineEmits(['details', 'favorite', 'tour', 'windowView', 'close', 
     <section v-if="showCapture && (state.screenshot || state.capturePending || state.captureError)" class="apt-capture glass" aria-label="Снимок экрана">
       <p class="apt-muted" role="status">{{ state.capturePending ? 'Создание снимка…' : state.captureError || 'Скриншот сохранён' }}</p>
       <img v-if="state.screenshot" :src="state.screenshot.url" alt="Снимок сцены, полученный из Unreal">
-      <button @click="emit('closeCapture')">Закрыть <ApartmentIcon name="close" /></button>
+      <CloseButton text="Закрыть" @click="emit('closeCapture')" />
     </section>
   </aside>
 </template>

@@ -38,11 +38,28 @@ const profiles={fourLeft:[426,900],fourNavigation:[910,180],fourFullscreen:[1920
  assert.equal(await left.locator('.apartment-filters,.apt-floor-nav').count(),0);
  await left.evaluate(()=>IdelWidget.setState({view:'apartments',apartments:{mode:'facade',filters:{section:null,floorFrom:1,floorTo:30}}}));
  await left.locator('.apartment-filters').waitFor();assert.equal(await left.locator('.description-with-view,.apt-floor-nav').count(),0);
+ const expectLeftResize = async (width, after) => {
+  await left.waitForFunction(({ width, after }) => commands.slice(after).some(
+   ({ method, params }) => method === 'ui.panel.resize' && params.panel === 'fourLeft' && params.width === width,
+  ), { width, after });
+  const size = await left.evaluate(() => IdelPanel.getSize());
+  assert.equal(size.width, width);
+  assert.equal(size.umgWidth, width);
+  assert.equal(size.visible, true);
+  assert.equal(size.modal, false);
+  const top = await left.locator('.top').boundingBox();
+  assert.equal(size.height, Math.ceil(top.y + top.height - .01));
+  assert.equal(size.umgHeight, size.height);
+  console.log('fourLeft resize', JSON.stringify(size));
+  return size;
+ };
+ const commandCount = () => left.evaluate(() => commands.length);
  const filterSlider = left.getByRole('slider', { name: 'Этаж: нижняя граница' });
  const sliderBefore = await filterSlider.boundingBox();
  assert.equal(await filterSlider.evaluate(node => getComputedStyle(node).appearance), 'none');
+ const beforeOpen = await commandCount();
  await left.locator('.apt-sections button').first().click();await left.locator('.apt-floor-nav').waitFor();
- await left.waitForFunction(()=>IdelPanel.getSize().width===422);
+ await expectLeftResize(422, beforeOpen);
  const env=await left.locator('.environment').boundingBox(),filters=await left.locator('.apartment-filters').boundingBox(),floors=await left.locator('.apt-floor-nav').boundingBox();
  assert.equal(filters.width,297);assert.ok(Math.abs(floors.x-filters.x-filters.width-4)<1);assert.ok(Math.abs(floors.y-filters.y)<1);assert.ok(filters.y>=env.y+env.height);
  assert.deepEqual(await filterSlider.boundingBox(), sliderBefore);
@@ -73,14 +90,28 @@ const profiles={fourLeft:[426,900],fourNavigation:[910,180],fourFullscreen:[1920
  }
  await left.mouse.move(0, 0);
  await selector.screenshot({ path: path.join(visualOutput, 'verified-floor-selector.png'), omitBackground: true });
+ const beforeClose = await commandCount();
  await selector.locator('.vertical-selector-collapse button').click();
  await selector.waitFor({ state: 'detached' });
+ const compactLeft = await expectLeftResize(297, beforeClose);
+ await left.setViewportSize({ width: compactLeft.pixelWidth, height: compactLeft.pixelHeight });
  assert.deepEqual(await left.evaluate(() => {
   const { mode, floorView, filters } = IdelWidget.getState().apartments;
   return { mode, floorView, section: filters.section, floorFrom: filters.floorFrom, floorTo: filters.floorTo };
  }), { mode: 'facade', floorView: null, section: 151, floorFrom: 1, floorTo: 30 });
- await left.locator('[data-apartment-mode=floors]').click();
- await selector.waitFor();
+ for (let cycle = 0; cycle < 2; cycle++) {
+  const beforeReopen = await commandCount();
+  await left.locator('[data-apartment-mode=floors]').click();
+  const expanded = await expectLeftResize(422, beforeReopen);
+  await left.setViewportSize({ width: expanded.pixelWidth, height: expanded.pixelHeight });
+  await selector.waitFor();
+  if (cycle === 0) {
+   const beforeCollapse = await commandCount();
+   await selector.locator('.vertical-selector-collapse button').click();
+   const compact = await expectLeftResize(297, beforeCollapse);
+   await left.setViewportSize({ width: compact.pixelWidth, height: compact.pixelHeight });
+  }
+ }
  await left.locator('[data-weather=rain]').click();assert.ok(await left.evaluate(()=>commands.some(c=>c.method==='scene.setWeather'&&c.params.weather==='rain')));
  const stable=await left.evaluate(()=>commands.filter(c=>c.method==='ui.panel.resize').length);await left.waitForTimeout(250);assert.equal(await left.evaluate(()=>commands.filter(c=>c.method==='ui.panel.resize').length),stable,'resize must settle');
  await left.screenshot({path:path.join(out,'left-floors.png'),omitBackground:true});
@@ -187,6 +218,9 @@ const profiles={fourLeft:[426,900],fourNavigation:[910,180],fourFullscreen:[1920
  await center.locator('[data-action="ui.apartment.details"]').first().click();
  await center.waitForFunction(()=>commands.filter(c=>c.method==='ui.apartments.state').at(-1)?.params.apartments.detailsOpen===true);
  const packet=await center.evaluate(()=>commands.filter(c=>c.method==='ui.apartments.state').at(-1)?.params);assert.equal(packet.apartments.detailsOpen,true);
+ assert.equal(await center.locator('.apt-list').isVisible(),true,'list stays rendered behind fullscreen details');
+ assert.equal(await center.locator('#presentation').evaluate(el=>el.inert),false,'center remains usable after fullscreen closes');
+ assert.equal((await center.evaluate(()=>IdelPanel.getSize())).visible,true,'center reports visible while details are open');
  await full.evaluate(packet=>IdelWidget.applyApartmentState(packet),packet);await full.locator('.apartment-details').waitFor();await full.waitForFunction(()=>IdelPanel.getSize().visible);assert.equal(await full.locator('.apt-list,.saved-panel').count(),0);
  await full.screenshot({path:path.join(out,'fullscreen-details.png'),omitBackground:true});
  await full.setViewportSize({width:390,height:844});
@@ -198,7 +232,7 @@ const profiles={fourLeft:[426,900],fourNavigation:[910,180],fourFullscreen:[1920
  await full.locator('.apt-details-close').click();await full.waitForFunction(()=>IdelPanel.getSize().visible===false);
  const closed=await full.evaluate(()=>commands.filter(c=>c.method==='ui.apartments.state').at(-1)?.params);assert.equal(closed.apartments.detailsOpen,false);
  await center.evaluate(packet=>IdelWidget.applyApartmentState(packet),closed);await center.locator('.apt-list').waitFor();await center.locator('.apt-list-close').click();await center.waitForFunction(()=>IdelPanel.getSize().visible===false);
- await center.evaluate(item=>IdelWidget.setState({view:'saved',materials:{favorites:[item]}}),item);await center.locator('.saved-card-details').click();assert.ok(await center.evaluate(()=>commands.some(c=>c.method==='ui.saved.openApartment'&&c.params.id===1)));
+ await center.evaluate(item=>IdelWidget.setState({view:'saved',materials:{favorites:[item]}}),item);await center.locator('.saved-apartment-card [data-action="ui.apartment.details"]').click();assert.ok(await center.evaluate(()=>commands.some(c=>c.method==='ui.saved.openApartment'&&c.params.id===1)));
  await center.evaluate(packet=>IdelWidget.applyApartmentState(packet),closed);assert.equal(await center.locator('.saved-panel').isVisible(),true,'card return must preserve Saved');
  for(const [width,height] of [[320,700],[900,600]]){await center.setViewportSize({width,height});await center.evaluate(v=>IdelPanel.setConstraints(v),{maxWidth:width,maxHeight:height,scale:1});await center.evaluate(()=>IdelWidget.setState({view:'saved',hidden:false}));await center.locator('.saved-panel').waitFor();const b=await center.locator('.saved-panel').boundingBox();assert.ok(b.width<=width+1&&b.height<=height+1);}
  await left.evaluate(()=>{commands=[]});await left.evaluate(()=>IdelWidget.applyApartmentState({panel:'fourCenter',view:'apartments',apartments:{mode:'facade',filters:{section:null},selectedId:null,detailsOpen:false}}));await left.waitForTimeout(100);assert.equal(await left.evaluate(()=>commands.filter(c=>c.method==='ui.apartments.state').length),0,'remote state must not echo');

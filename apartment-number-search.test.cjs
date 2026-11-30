@@ -53,6 +53,11 @@ const items = Array.from({ length: 8 }, (_, index) => ({
     await page.getByRole('button', { name: 'По номеру', exact: true }).click();
     const popup = page.getByRole('dialog', { name: 'Поиск по номеру квартиры' });
     await popup.getByText('Начните вводить').waitFor();
+    const numberKeys = popup.locator('.apt-number-keypad .apt-number-key');
+    assert.equal(await numberKeys.count(), 11);
+    assert.equal(await numberKeys.first().evaluate(el => getComputedStyle(el).borderRadius), '8px');
+    assert.deepEqual(await numberKeys.first().evaluate(el => ({ width: el.offsetWidth, height: el.offsetHeight, border: getComputedStyle(el).borderWidth })), { width: 70, height: 70, border: '1px' });
+    assert.equal(await numberKeys.last().evaluate(el => getComputedStyle(el).borderWidth), '1px');
     assert.equal(searchLogs.length, 1);
     assert.deepEqual(searchLogs[0].params, {});
     assert.equal(await page.locator('.apartment-filters input[name=number]').count(), 0);
@@ -79,6 +84,8 @@ const items = Array.from({ length: 8 }, (_, index) => ({
     await page.screenshot({ path: join(output, 'single.png') });
     await field.fill('987');
     await popup.getByText('Квартира не найдена').waitFor();
+    await popup.getByRole('button', { name: 'Удалить символ' }).click();
+    assert.equal(await field.inputValue(), '98');
     await page.screenshot({ path: join(output, 'no-results.png') });
     await field.fill('23');
     await popup.locator('[data-apartment-id="4"]').click();

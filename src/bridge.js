@@ -1,7 +1,8 @@
 let sequence = 0;
-export function send(method, params = {}) {
+export function send(method, params = {}, consoleOnlyParams = null) {
   const message = { id: `idel_${++sequence}`, method, params };
-  console.log('IDEL:' + JSON.stringify(message));
+  const consoleMessage = consoleOnlyParams ? { ...message, params: { ...params, ...consoleOnlyParams } } : message;
+  console.log('IDEL:' + JSON.stringify(consoleMessage));
   window.dispatchEvent(new CustomEvent('idel-command', { detail: message }));
 }
 export function log(msg) {
