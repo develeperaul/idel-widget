@@ -8,3 +8,10 @@ export function send(method, params = {}, consoleOnlyParams = null) {
 export function log(msg) {
   console.log('IDEL:DEBUG ' + msg);
 }
+export function sendEnvironmentCommand(command) {
+  if (typeof window.ue?.yes?.command === 'function') {
+    window.ue.yes.command(JSON.stringify(command));
+  } else {
+    console.log('yes →', command);
+  }
+}

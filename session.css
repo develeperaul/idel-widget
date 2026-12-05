@@ -11,19 +11,19 @@
 .session-panel h1{font:400 24px/1.2 Unbounded,Arial,sans-serif;margin:0;text-align:center;text-box-trim:trim-both;text-box-edge:cap alphabetic}
 .session-description{font-size:12px;font-weight:500;line-height:1.5;color:rgba(5,6,6,.56);text-align:center;margin:0;text-box-trim:trim-both;text-box-edge:cap alphabetic}
 .session-close,.session-back{position:absolute;top:16px;width:48px;height:48px;border-radius:6px;border-width:.5px}.session-close{right:16px}.session-back{left:16px}
-.session-fields{width:100%;display:flex;flex-direction:column;gap:12px;position:relative;z-index:2}
+.session-fields{width:100%;display:flex;flex-direction:column;gap:12px}
 .session-input-wrap{position:relative;display:block;width:100%}.phone-hint{position:absolute;inset:0;overflow:hidden;white-space:pre;pointer-events:none;font:500 12px/1.5 Nunito,Arial,sans-serif;color:rgba(5,6,6,.56)}.phone-hint span{visibility:hidden}
 #phone-clear,#fio-clear,.session-field-icon{width:32px;height:32px;display:flex;align-items:center;justify-content:center;flex:none;border:0;background:#f0f0f0;border-radius:4px}
 .session-phone-locked{opacity:.8}.session-phone-locked #phone{color:rgba(5,6,6,.4)}.session-phone-locked:focus-within{border-color:var(--border)}
 .session-registration-fields{display:flex;flex-direction:column;gap:4px;width:100%}
-#manager-field{position:relative}
+#manager-field{position:static}
 #manager-toggle{width:100%;height:48px;text-align:left;justify-content:space-between;gap:16px;padding:8px 8px 8px 20px;border-radius:8px;border-width:.5px;font-weight:500}
 #manager-toggle[aria-expanded=true]{border:1px solid var(--ink)}#manager-toggle[aria-invalid=true]{border-color:#b52828}
 .manager-label{min-width:0;display:flex;flex-direction:column;gap:3px}#manager-toggle small{display:block;font-size:8px;font-weight:500;line-height:1.5;color:rgba(5,6,6,.56)}
 #manager-toggle[aria-expanded=true] .session-field-icon{background:var(--primary)}
 #manager-name{display:block;font-size:12px;line-height:18px;color:rgba(5,6,6,.56);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #manager-toggle:has(small) #manager-name{color:var(--ink)}
-#manager-list{position:absolute;left:calc(100% + 44px);top:0;width:320px;height:481.5px;padding:20px;z-index:5;display:flex;flex-direction:column;gap:12px;overflow:hidden}
+#manager-list{position:absolute;left:calc(100% + 4px);bottom:0;width:320px;height:481.5px;padding:20px;z-index:5;display:flex;flex-direction:column;gap:12px;overflow:hidden}
 #manager-list>p{font-size:10px;line-height:1.5;font-weight:500;color:rgba(5,6,6,.56);margin:0}
 #manager-options{display:flex;flex-direction:column;gap:4px;min-height:0;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--border) transparent}
 #manager-options::-webkit-scrollbar{width:2px}#manager-options::-webkit-scrollbar-thumb{background:var(--border);border-radius:4px}
@@ -51,7 +51,7 @@
 .session-icon-art img{display:block;width:revert;height:revert;max-width:none}
 .session-credit,.session-demo{position:fixed;bottom:20px;margin:0;color:rgba(255,255,255,.9);font-size:10px;font-weight:600;line-height:1.1;pointer-events:none}.session-credit{left:40px}.session-demo{right:40px}
 @media(min-width:2500px){:where(html:not([data-idel-layout=uniform])) .welcome-logo{top:120px;left:120px;width:402px;height:176px}:where(html:not([data-idel-layout=uniform])) #start{left:120px;bottom:120px;transform:scale(2);transform-origin:bottom left}:where(html:not([data-idel-layout=uniform])) .touch-hint{right:120px;bottom:120px;transform:scale(2);transform-origin:bottom right}:where(html:not([data-idel-layout=uniform])) .session-panel{transform:scale(2)}:where(html:not([data-idel-layout=uniform])) .session-credit{left:80px;bottom:40px;font-size:20px}:where(html:not([data-idel-layout=uniform])) .session-demo{right:80px;bottom:40px;font-size:20px}}
-@media(max-width:1550px){:where(html:not([data-idel-layout=uniform])) #manager-list{left:auto;right:0;top:calc(100% + 8px);height:360px;max-height:calc(50 * var(--idel-vh, 1vh));box-shadow:0 8px 32px #0002;background:rgba(255,255,255,.98)}}
+@media(max-width:1550px){:where(html:not([data-idel-layout=uniform])) #manager-field{position:relative}:where(html:not([data-idel-layout=uniform])) #manager-list{left:auto;right:0;top:calc(100% + 8px);bottom:auto;height:360px;max-height:calc(50 * var(--idel-vh, 1vh));box-shadow:0 8px 32px #0002;background:rgba(255,255,255,.98)}}
 @media(max-width:850px){:where(html:not([data-idel-layout=uniform])) #session-screen{padding:16px}:where(html:not([data-idel-layout=uniform])) .session-panel{width:100%;padding:64px 16px 24px;gap:20px}:where(html:not([data-idel-layout=uniform])) .session-description{max-width:540px}:where(html:not([data-idel-layout=uniform])) .session-panel h1{font-size:22px}:where(html:not([data-idel-layout=uniform])) .session-icon-art img{width:revert;height:revert}:where(html:not([data-idel-layout=uniform])) .welcome-logo{top:24px;left:24px}:where(html:not([data-idel-layout=uniform])) #start{left:24px;bottom:80px}:where(html:not([data-idel-layout=uniform])) .touch-hint{left:24px;right:auto;bottom:32px;font-size:13px}:where(html:not([data-idel-layout=uniform])) #manager-list{max-width:100%}:where(html:not([data-idel-layout=uniform])) .session-credit{left:16px;bottom:8px}:where(html:not([data-idel-layout=uniform])) .session-demo{right:16px;bottom:8px}}
 @media(max-width:450px){:where(html:not([data-idel-layout=uniform])) .session-description{font-size:11px}:where(html:not([data-idel-layout=uniform])) .session-panel h1{font-size:20px}}
 @media(max-height:760px){:where(html:not([data-idel-layout=uniform])) #session-screen{align-items:flex-start}:where(html:not([data-idel-layout=uniform])) .session-panel{margin:auto}}

@@ -1,6 +1,6 @@
 // Logical sizes shared by the full presentation and the compact UMG browsers.
 export const apartmentPanels = ['apartmentFilters', 'apartmentSections', 'apartmentStatus',  'apartmentCard', 'apartmentList', 'apartmentDetails', 'apartmentFloors', 'apartmentLeft', 'apartmentRight'];
-export const panelNames = ['environment', 'toolbar', 'compass', 'session', 'saved', 'gallery', 'exit', 'navigation', 'description', 'fourLeft', 'fourNavigation', 'fourFullscreen', 'fourCenter', ...apartmentPanels];
+export const panelNames = ['environment', 'toolbar', 'compass', 'session', 'saved', 'gallery', 'exit', 'navigation', 'description', 'fourLeft', 'fourNavigation', 'fourFullscreen', 'fourCenter', 'fourRight', ...apartmentPanels];
 export const panelSizes = Object.freeze({
   environment: [297, 312], toolbar: [294, 106], compass: [56, 64],
   exit: [96, 100], navigation: [910, 180], description: [297, 280],
@@ -13,7 +13,7 @@ export const panelSizes = Object.freeze({
 export function createLayoutRuntime(panel, query) {
   const root = document.documentElement;
   const compact = panelSizes[panel];
-  const dynamic = ['apartmentLeft', 'apartmentRight', 'fourLeft', 'fourNavigation', 'fourCenter'].includes(panel);
+  const dynamic = ['apartmentLeft', 'apartmentRight', 'fourLeft', 'fourNavigation', 'fourCenter', 'fourRight'].includes(panel);
   let panelScale = Math.max(.1, Math.min(4, Number(query.get('panelScale')) || 1));
   let state;
   function update() {

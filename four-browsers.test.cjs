@@ -112,7 +112,8 @@ const profiles={fourLeft:[426,900],fourNavigation:[910,180],fourFullscreen:[1920
    await left.setViewportSize({ width: compact.pixelWidth, height: compact.pixelHeight });
   }
  }
- await left.locator('[data-weather=rain]').click();assert.ok(await left.evaluate(()=>commands.some(c=>c.method==='scene.setWeather'&&c.params.weather==='rain')));
+ await left.evaluate(()=>{window.yesCommands=[];window.ue={yes:{command:json=>window.yesCommands.push(JSON.parse(json))}}});
+ await left.locator('[data-weather=rain]').click();assert.deepEqual(await left.evaluate(()=>yesCommands.at(-1)),{cmd:'weather',value:'rain'});
  const stable=await left.evaluate(()=>commands.filter(c=>c.method==='ui.panel.resize').length);await left.waitForTimeout(250);assert.equal(await left.evaluate(()=>commands.filter(c=>c.method==='ui.panel.resize').length),stable,'resize must settle');
  await left.screenshot({path:path.join(out,'left-floors.png'),omitBackground:true});
  for(const [width,height,scale] of [[426,900,1],[568,1200,4/3],[852,1800,2],[320,650,1],[390,750,1]]){
@@ -122,8 +123,9 @@ const profiles={fourLeft:[426,900],fourNavigation:[910,180],fourFullscreen:[1920
   const b=await left.locator('.top').boundingBox(),e=await left.locator('.environment').boundingBox(),f=await left.locator('.apartment-filters').boundingBox();
   assert.ok(b.width<=width+1&&b.height<=height+1,'left bounds '+JSON.stringify({b,width,height}));assert.ok(e.width<=f.width+1,'weather must fit the filter column');
   await left.locator('.seasons [data-season=winter]').click();
-  assert.equal(await left.locator('.weather').count(), 0);
-  const winter = await left.locator('.winter-mode').boundingBox();
+  assert.equal(await left.locator('.weather button:visible').count(), 3);
+  assert.equal(await left.locator('[data-weather=snow]').count(), 1);
+  const winter = await left.locator('.weather').boundingBox();
   const seasons = await left.locator('.seasons').boundingBox();
   assert.ok(Math.abs(winter.width - seasons.width) <= 1);
   if (width === 426) {
@@ -135,7 +137,7 @@ const profiles={fourLeft:[426,900],fourNavigation:[910,180],fourFullscreen:[1920
    await left.locator('.environment').screenshot({ path: path.join(visualOutput, 'verified-winter.png'), omitBackground: true });
   }
   await left.locator('.seasons [data-season=autumn]').click();
-  assert.equal(await left.locator('[data-weather=rain]').getAttribute('aria-pressed'), 'true');
+  assert.equal(await left.locator('[data-weather=rain]').count(), 1);
  }
  await left.locator('.apt-sections button').nth(1).click();
  await floorButtons.nth(20).waitFor();

@@ -4,6 +4,8 @@ import WelcomeScreen from './components/WelcomeScreen.vue';
 import GalleryViewer from './components/GalleryViewer.vue';
 import OfflineDialog from './components/OfflineDialog.vue';
 import ConsentDialog from './components/ConsentDialog.vue';
+import ComplexSelection from './components/ComplexSelection.vue';
+import { demoComplexes } from './data/complexes.js';
 import SessionForm from './components/SessionForm.vue';
 import PresentationPanel from './components/PresentationPanel.vue';
 import ApartmentIsolatedPanel from './components/ApartmentIsolatedPanel.vue';
@@ -27,11 +29,12 @@ const isolated = group ? group.role !== 'fullscreen' : apartmentPanel || ['envir
 // Configure the gateway before child setup hooks can issue any API requests.
 const dataRuntime = createBrowserDataRuntime(panel);
 const cacheStatus = ref(null);
-const cacheReadyCount = computed(() => cacheStatus.value?.tasks.filter(task=>task.state==='ready').length || 0);
 const cacheHasErrors = computed(() => cacheStatus.value?.tasks.some(task=>task.state==='error') || false);
 function onCacheStatus(event) { cacheStatus.value = event.detail; }
 const offlinePreview = ref(panel === 'full' && query.get('mode') !== 'unreal' && query.get('preview') === 'offline');
 const consentPreview = ref(panel === 'full' && query.get('mode') !== 'unreal' && query.get('preview') === 'consent');
+const complexesPreview = panel === 'full' && query.get('mode') !== 'unreal' && query.get('preview') === 'complexes';
+const selectedComplexId = ref(complexesPreview && demoComplexes.some(complex => complex.id === query.get('selectedComplexId')) ? query.get('selectedComplexId') : '');
 const connectivityUnavailable = ref(false);
 function setConnectivity(value) {
   if (!sessionOwner || typeof value?.available !== 'boolean') return false;
@@ -44,7 +47,8 @@ function dismissConnectivity() {
   else send('ui.connectivity.dismiss', {});
 }
 const previewView = panel === 'full' && query.get('mode') !== 'unreal' ? (query.get('view') || (offlinePreview.value || consentPreview.value ? 'home' : null)) : null;
-const screen = ref(isolated || previewView ? 'presentation' : 'welcome');
+const screen = ref(complexesPreview ? 'complexes' : isolated || previewView ? 'presentation' : 'welcome');
+let previousComplexScreen = 'welcome';
 const galleryViewer = ref(null);
 const session = ref(null);
 const clientPhone = ref(null);
@@ -84,7 +88,9 @@ async function prepareSaved() {
 }
 function setWidgetState(value) {
   if (group?.role === 'fullscreen') {
-    if (['welcome', 'session', 'presentation', 'complete'].includes(value?.screen)) screen.value = value.screen;
+    if (typeof value?.selectedComplexId === 'string' && demoComplexes.some(complex => complex.id === value.selectedComplexId)) selectedComplexId.value = value.selectedComplexId;
+    if (value?.screen === 'complexes') openComplexSelection();
+    else if (['welcome', 'session', 'presentation', 'complete'].includes(value?.screen)) screen.value = value.screen;
     else if (value?.view === 'apartments' && value?.apartments?.detailsOpen) screen.value = 'presentation';
   }
   if (panel === 'saved' && value?.view === 'saved') {
@@ -97,7 +103,10 @@ function setWidgetState(value) {
 function onSavedResize() {
   if (panel === 'saved' && presentation.value?.getState().view === 'saved') prepareSaved();
 }
-async function start() { screen.value = 'session'; await nextTick(); form.value.focus(); }
+async function start() { if (window.IdelConfig?.complexSelectionEnabled) openComplexSelection(); else screen.value = 'session'; await nextTick(); if (screen.value === 'session') form.value.focus(); }
+function openComplexSelection() { if (!sessionOwner && panel !== 'full') return false; if (screen.value !== 'complexes') previousComplexScreen = screen.value; screen.value = 'complexes'; return true; }
+function closeComplexSelection() { screen.value = previousComplexScreen; send('ui.complex.close', {}); }
+function selectComplex(complex) { selectedComplexId.value = complex.id; send('ui.complex.select', { id: complex.id }); }
 async function reset({ save = true } = {}) {
   const materials = presentation.value.apartmentApi.getMaterials();
   let archiveId = null;
@@ -141,7 +150,7 @@ onMounted(() => {
   document.body.classList.toggle('preview', !isolated && query.get('mode') !== 'unreal');
   document.body.dataset.panel = panel;
   if (group) document.body.dataset.fourRole = group.role;
-  window.IdelWidget = { getState: () => ({ ...presentation.value.getState(), ...(group ? { panel, screen: screen.value } : {}) }), setState: setWidgetState, ...(sessionOwner ? { setConnectivity } : {}), applyApartmentState: value => group ? applyFourApartmentState(value) : presentation.value.applyApartmentState?.(value), publishApartmentState: () => presentation.value.publishApartmentState?.(), selectObject: value => presentation.value.selectPresentationObject(value), openNavigation: () => presentation.value.openNavigation?.() ?? false, ...(group || sessionOwner || panel === 'saved' ? { handleMessage: handleFourMessage } : {}) };
+  window.IdelWidget = { getState: () => ({ ...presentation.value.getState(), ...(group ? { panel, screen: screen.value } : {}) }), setState: setWidgetState, ...(sessionOwner || panel === 'full' ? { openComplexSelection } : {}), ...(sessionOwner ? { setConnectivity } : {}), applyApartmentState: value => group ? applyFourApartmentState(value) : presentation.value.applyApartmentState?.(value), publishApartmentState: () => presentation.value.publishApartmentState?.(), selectObject: value => presentation.value.selectPresentationObject(value), openNavigation: () => presentation.value.openNavigation?.() ?? false, ...(group || sessionOwner || panel === 'saved' ? { handleMessage: handleFourMessage } : {}) };
   window.IdelLayout = { getState: layout.getState };
   window.IdelApartments = presentation.value.apartmentApi;
   window.IdelData = dataRuntime.api;
@@ -168,7 +177,14 @@ onMounted(() => {
 async function applyFourApartmentState(packet) {
   if (!packet || !getFourBrowserProfile(packet.panel) || packet.panel === panel || !packet.apartments) return false;
   if (group.role === 'fullscreen' && packet.apartments.detailsOpen) screen.value = 'presentation';
-  return presentation.value.applyApartmentState(packet);
+  // Guest materials can be changed in the center browser. Remote state is
+  // deliberately applied silently; publish a changed guest snapshot once so
+  // the other browsers need not wait for another owner-side action.
+  const guestCenterMaterials = sessionOwner && packet.panel === 'fourCenter' && packet.materials && !packet.materials.status;
+  const before = guestCenterMaterials ? JSON.stringify(presentation.value.apartmentApi.getMaterials()) : null;
+  const result = await presentation.value.applyApartmentState(packet);
+  if (guestCenterMaterials && before !== JSON.stringify(presentation.value.apartmentApi.getMaterials())) presentation.value.publishApartmentState();
+  return result;
 }
 async function handleFourMessage(raw) {
   let message;
@@ -190,7 +206,7 @@ async function handleFourMessage(raw) {
     return sessionOwner ? presentation.value.apartmentApi.requestScreenshotRemoval(value) : false;
   }
   if (message.method === 'ui.apartments.state' && value.favoriteChange) {
-    return sessionOwner && ['saved', 'fourCenter', 'fourLeft', 'fourNavigation'].includes(value.panel)
+    return sessionOwner && ['saved', 'fourCenter', 'fourLeft', 'fourNavigation', 'fourRight'].includes(value.panel)
       ? presentation.value.apartmentApi.changeProfileFavorite(value.favoriteChange) : false;
   }
   if (message.method === 'ui.apartments.state' && value.materialsRetry === true) {
@@ -220,14 +236,14 @@ onUnmounted(() => { disposed = true; panelRuntime?.dispose(); if (group) delete 
 <template>
   <OfflineDialog v-if="offlinePreview" @close="offlinePreview = false" />
   <ConsentDialog v-if="consentPreview" @close="consentPreview = false" />
+  <ComplexSelection v-if="screen === 'complexes'" :complexes="demoComplexes" :selected-id="selectedComplexId" @select="selectComplex" @close="closeComplexSelection" />
   <OfflineDialog v-if="connectivityUnavailable" server-unavailable @close="dismissConnectivity" />
   <GalleryViewer v-if="galleryViewer" :items="galleryViewer.items" :initial-index="galleryViewer.index" @close="galleryViewer = null; send('ui.gallery.viewer.close', {})" />
   <WelcomeScreen ref="welcome" :hidden="screen !== 'welcome'" @start="start" />
   <SessionForm ref="form" :hidden="screen !== 'session'" @close="reset" @enter="finish" />
   <ApartmentIsolatedPanel v-if="apartmentPanel" ref="presentation" :panel="panel" />
   <PresentationPanel v-else ref="presentation" :panel="group?.panel || panel" :group="group?.role || ''" :browser-panel="panel" :initial-view="previewView || ''" :preview="!group && query.get('mode') !== 'unreal'" :end-session="reset" :hidden="screen !== 'presentation'" />
-  <aside v-if="sessionOwner && cacheStatus?.started && (group ? ['welcome','session'].includes(screen) : screen!=='complete')" class="data-cache-status glass" role="status" aria-live="polite">
-    <span>{{ cacheReadyCount === cacheStatus.tasks.length && !cacheStatus.running ? 'Данные презентации загружены' : `Подготовка данных: ${cacheReadyCount} из ${cacheStatus.tasks.length}` }}</span>
+  <aside v-if="sessionOwner && cacheStatus?.started && cacheHasErrors && (group ? ['welcome','session'].includes(screen) : screen!=='complete')" class="data-cache-status glass" role="status" aria-live="polite">
     <template v-if="cacheHasErrors"><span>Часть данных недоступна.</span><button type="button" @click="dataRuntime.api.retry()">Повторить загрузку</button></template>
   </aside>
 </template>

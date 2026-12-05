@@ -1,6 +1,11 @@
 /* Four independent native rectangles; only the fullscreen profile fills a viewport. */
 body[data-four-role]{background:transparent;overflow:hidden}
-body[data-four-role] #presentation{position:relative;min-height:0;width:100%;height:100%}
+body[data-four-role] #presentation{position:relative;min-height:0}
+body[data-four-role]:not([data-four-role=left]):not([data-four-role=right]) #presentation{width:100%;height:100%}
+/* Side-panel roots follow their children, independent of the browser slot. */
+html[data-idel-layout=uniform] body:is([data-four-role=left],[data-four-role=right]){display:inline-block;overflow:visible}
+html[data-idel-layout=uniform] body:is([data-four-role=left],[data-four-role=right]) #app,
+html[data-idel-layout=uniform] body:is([data-four-role=left],[data-four-role=right]) #presentation{display:inline-block;min-height:0}
 body[data-four-role=left] .top{position:relative;inset:auto;transform:none;width:max-content;gap:8px;max-width:var(--four-max-width)}
 body[data-four-role=left] .top>.glass,body[data-four-role=left] .description-with-view{width:var(--four-main-width);flex:none}
 body[data-four-role=left] .project{font-size:clamp(8px,calc(var(--four-main-width) / 25),12px);padding:16px 12px;white-space:normal}
@@ -37,3 +42,7 @@ body[data-four-role=fullscreen] .apt-details-body{min-height:0;overflow:auto}
 body[data-four-role=fullscreen] .apt-details-info{min-width:0;overflow:auto}
 @media(max-width:700px){body[data-four-role=fullscreen] .apartment-details{padding:16px;gap:12px}body[data-four-role=fullscreen] .apt-details-body{display:flex;flex-direction:column;padding:16px;gap:16px}body[data-four-role=fullscreen] .apt-details-info,body[data-four-role=fullscreen] .apt-details-plan{width:100%;flex:none}body[data-four-role=fullscreen] .apt-details-info h1,body[data-four-role=fullscreen] .apt-details-price{font-size:22px;overflow-wrap:anywhere}body[data-four-role=fullscreen] .apt-details-plan{min-height:280px;padding:16px}body[data-four-role=fullscreen] .apt-details-close{margin-bottom:0}}
 body[data-four-role=center] .gallery-panel{position:relative;inset:auto;transform:none;width:min(1223px,var(--four-max-width));max-width:none;height:min(1000px,var(--four-max-height));max-height:none}
+
+/* The host anchors this browser above the status controls. */
+body[data-four-role=right] .group-right-content{position:relative;inset:auto;width:min(227px,var(--four-max-width));max-height:var(--four-max-height);overflow-y:auto;overflow-x:hidden;pointer-events:auto}
+body[data-four-role=right] .apartment-right-stack{width:100%}

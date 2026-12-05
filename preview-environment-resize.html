@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Проверка изменения размера BrowserEnvironment</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#202733;color:#eef3f8;font:15px/1.45 system-ui,sans-serif}.layout{display:grid;grid-template-columns:320px 1fr;min-height:100vh}.controls{padding:24px;background:#111820}.controls h1{font-size:20px;margin:0 0 12px}.controls p{color:#bdc9d4}.buttons{display:grid;gap:8px}button{background:#d6fa52;border:0;border-radius:8px;padding:12px;font:inherit;font-weight:650;cursor:pointer}button.secondary{background:#394756;color:white}.status{background:#202c37;border-radius:8px;padding:12px;margin-top:18px;white-space:pre-wrap;font:12px/1.5 ui-monospace,monospace}.stage{padding:35px;background:linear-gradient(135deg,#66808b,#253445);overflow:auto}.stage p{margin:0 0 14px}.browser{box-sizing:content-box;width:297px;height:314px;border:1px dashed #d6fa52;background:#344850;resize:both;overflow:hidden}.browser iframe{display:block;width:100%;height:100%;border:0}.note{font-size:12px;color:#c5d3dd;max-width:680px}label{display:flex;gap:8px;align-items:center;margin-top:12px}input{accent-color:#d6fa52}
+</style>
+</head>
+<body><div class="layout"><aside class="controls"><h1>BrowserEnvironment</h1><p>Локальная имитация изменения размера браузера при открытии фильтра.</p><div class="buttons"><button id="open">Открыть фильтр</button><button id="close" class="secondary">Закрыть фильтр</button></div><label><input id="auto" type="checkbox" checked> Применять размер из Vue</label><p class="note">При включённой настройке размер рамки меняется по событию ui.panel.resize. Рамку также можно менять вручную за правый нижний угол.</p><div class="status" id="status">Загрузка панели…</div></aside><main class="stage"><p>Пунктирная рамка — область веб-браузера</p><div class="browser" id="browser"><iframe id="panel" title="Левая панель" src="./index.html?mode=unreal&data=standalone&panel=fourLeft"></iframe></div><p class="note">Это обычный браузер: он имитирует изменение размеров, но не воспроизводит отрисовку Unreal / CEF.</p></main></div>
+<script>
+const frame=document.querySelector('#panel'), box=document.querySelector('#browser'), status=document.querySelector('#status'), auto=document.querySelector('#auto');
+let last=null, baseline=null;
+function report(message){
+  const win=frame.contentWindow, weather=win.document.querySelector('.environment'), rect=weather?.getBoundingClientRect();
+  if(rect && !baseline) baseline={width:rect.width,height:rect.height};
+  const lines=[message||'Панель готова',`Область: ${box.clientWidth} × ${box.clientHeight} px`,last?`Vue: ${last.width} × ${last.height} (логические)`:'Ожидание ui.panel.resize',rect?`Погода: ${rect.width.toFixed(1)} × ${rect.height.toFixed(1)} px`:'Погода не найдена',baseline?`Исходная погода: ${baseline.width.toFixed(1)} × ${baseline.height.toFixed(1)} px`:''];
+  status.textContent=lines.join('\n');
+}
+frame.addEventListener('load',()=>{
+  const win=frame.contentWindow;
+  win.addEventListener('idel-command',event=>{
+    if(event.detail?.method!=='ui.panel.resize')return;
+    last=event.detail.params;
+    if(auto.checked&&last.visible){box.style.width=`${last.pixelWidth}px`;box.style.height=`${last.pixelHeight}px`;}
+    requestAnimationFrame(()=>report('Получено ui.panel.resize'));
+  });
+  const initialize=()=>{
+    if(!win.IdelPanel||!win.IdelWidget){setTimeout(initialize,50);return;}
+    win.IdelPanel.setViewport({width:1920,height:1080,dpiScale:1});
+    report('Панель готова');
+  };initialize();
+});
+document.querySelector('#open').onclick=()=>frame.contentWindow.IdelWidget?.setState({view:'apartments',apartments:{mode:'facade',filters:{section:null,floorFrom:1,floorTo:30}}});
+document.querySelector('#close').onclick=()=>frame.contentWindow.IdelWidget?.setState({view:'home'});
+new ResizeObserver(()=>requestAnimationFrame(()=>report())).observe(box);
+</script></body></html>

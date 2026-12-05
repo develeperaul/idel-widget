@@ -1,6 +1,6 @@
 import { reactive, ref, onUnmounted } from 'vue';
 import { send } from '../bridge.js';
-import { catalogRequest, emptyApartmentFilters, emptyPropertyFilters, loadProperties, mediaUrl } from '../api/catalog.js';
+import { apiBase, catalogRequest, emptyApartmentFilters, emptyPropertyFilters, loadProperties, mediaUrl } from '../api/catalog.js';
 
 const copy = value => JSON.parse(JSON.stringify(value));
 const validId = value => Number.isSafeInteger(value) && value > 0 && value <= 4294967295;
@@ -220,7 +220,9 @@ export function useApartments() {
   function applyScreenshotUpload({ id, captureId, url } = {}) {
     if (!profileSession || !sessionToken || !validId(id) || removedScreenshotIds.has(id) || !/^[a-zA-Z0-9_-]{1,128}$/.test(captureId || '')) return false;
     const source = mediaUrl(url, true);
-    if (!source || !source.startsWith('https://idel.yes-project.ru/upload/')) return false;
+    if (!source) return false;
+    const uploaded = new URL(source);
+    if (uploaded.origin !== apiBase.origin || !uploaded.pathname.startsWith('/upload/')) return false;
     const existing = state.screenshots.find(shot => shot.id === captureId || shot.serverId === id);
     const capture = pendingCapture?.captureId === captureId ? pendingCapture : null;
     const saved = { id: existing?.id || captureId, serverId: id, url: source,

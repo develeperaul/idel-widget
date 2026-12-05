@@ -1,5 +1,5 @@
 import { throughDataGateway } from './dataGateway.js';
-const configuredBase = window.IdelConfig?.apiBaseUrl || (location.protocol === 'file:' ? 'https://idel.yes-project.ru/api' : '/api');
+const configuredBase = window.IdelConfig?.apiBaseUrl || import.meta.env.VITE_API_BASE_URL || 'https://idel.yes-project.ru/api';
 export const apiBase = new URL(configuredBase.replace(/\/$/, '') + '/', location.href);
 
 export async function catalogRequest(path, { signal, token, method = 'GET', body, expectedStatus } = {}) {

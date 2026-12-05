@@ -41,3 +41,11 @@ body.ui-hidden .saved-panel{visibility:hidden}
 body.ui-hidden .session-exit-button{visibility:hidden}
 .gallery-header button img{width:16px;height:16px}.gallery-viewer{background:rgba(255,255,255,.9);backdrop-filter:blur(8px)}.gallery-viewer-close{display:flex;align-items:center;gap:12px;border-radius:8px;font-weight:600}.gallery-viewer-close img,.gallery-arrow img{width:16px;height:16px;object-fit:contain}.gallery-viewer-stage{background:#fcfbfc}.gallery-viewer-stage .gallery-arrow{border-radius:6px;display:grid;place-items:center}.gallery-viewer-content{height:100%;flex:1;min-width:0;display:flex;flex-direction:column;gap:16px}.gallery-counter{text-align:center;font-size:16px}.gallery-main-swiper{width:100%;flex:1;min-height:0}.gallery-main-swiper .swiper-slide{display:flex;justify-content:center;align-items:center}.gallery-main-swiper .swiper-slide img{width:100%;height:100%;max-width:100%;max-height:100%;object-fit:contain;border-radius:8px}.gallery-viewer-thumbs{width:100%;max-width:none;align-self:auto}.gallery-viewer-thumbs .swiper-slide{width:90px;height:90px}.gallery-viewer-thumbs button{width:100%;height:100%;border-radius:8px}.gallery-viewer-thumbs img{max-width:none;max-height:none}
 .gallery-viewer-stage .gallery-arrow img{max-width:none;max-height:none}
+
+/* Full presentation: one right column for the selected property and notices. */
+.full-right-stack{position:absolute;right:40px;top:128px;width:227px;max-height:calc(100 * var(--idel-vh, 1vh) - 320px);overflow-y:auto;display:flex;flex-direction:column;gap:6px;z-index:10;pointer-events:auto;scrollbar-width:thin}
+.full-right-stack:empty{display:none}
+.full-right-stack .apartment-card-stack,.full-right-stack .saved-notices{position:static;inset:auto;width:100%;max-height:none;overflow:visible;transform:none;flex:none}
+body.ui-hidden .full-right-stack{visibility:hidden}
+@media(max-width:900px){:where(html:not([data-idel-layout=uniform])) .full-right-stack{right:16px;top:80px}}
+@media(min-width:2500px){:where(html:not([data-idel-layout=uniform])) .full-right-stack{right:80px;top:256px;transform:scale(2);transform-origin:top right;max-height:calc(50 * var(--idel-vh, 1vh) - 320px)}}

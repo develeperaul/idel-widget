@@ -1,7 +1,8 @@
 <script setup>
 import CloseButton from './CloseButton.vue';
+import MaterialNotice from './MaterialNotice.vue';
 import { reactive, computed, ref, watch, onUnmounted, nextTick } from 'vue';
-import { send } from '../bridge.js';
+import { send, sendEnvironmentCommand } from '../bridge.js';
 import { getLayoutScale } from '../layout.js';
 import LocationPanel from './LocationPanel.vue';
 import ProjectPanel from './ProjectPanel.vue';
@@ -51,6 +52,8 @@ const numberSearchOpen = ref(false);
 const canHostNumberSearch = !profile && ['full', 'session'].includes(props.panel) || props.group === 'fullscreen';
 const exitError = ref('');
 const notices = ref([]);
+// The first complete snapshot is a baseline, not a series of new saves.
+const rightMaterialsReady = ref(false);
 const floorSelectorHidden = ref(false);
 watch(() => apartmentState.mode, mode => {
   if (mode === 'floors') floorSelectorHidden.value = false;
@@ -146,10 +149,10 @@ function animateScreenshotToSaved(shot) {
   };
   preview.src = shot.url;
 }
-function resetMaterials() { cancelScreenshotFlight(); apartments.resetMaterials(); windowViewIndex.value = null; notices.value = []; for (const timer of noticeTimers.values()) clearTimeout(timer); noticeTimers.clear(); exitOpen.value = false; }
+function resetMaterials() { rightMaterialsReady.value = false; cancelScreenshotFlight(); apartments.resetMaterials(); windowViewIndex.value = null; notices.value = []; for (const timer of noticeTimers.values()) clearTimeout(timer); noticeTimers.clear(); exitOpen.value = false; }
 function addNotice(kind, item) {
   const id = ++noticeSequence;
-  notices.value = [{ id, kind, item }, ...notices.value].slice(0, 3);
+  notices.value = [...notices.value, { id, kind, item }].slice(-3);
   noticeTimers.set(id, setTimeout(() => removeNotice(id), 6000));
 }
 watch(() => apartmentState.screenshot?.id, id => {
@@ -158,9 +161,17 @@ watch(() => apartmentState.screenshot?.id, id => {
     if (props.panel === 'full') addNotice('screenshot', { ...apartmentState.screenshot });
   }
 });
-function setSeason(season) { state.season = season; send('scene.setSeason', {season}); }
-function setWeather(weather) { state.weather = weather; send('scene.setWeather', {weather}); }
-function sendTime() { send('scene.setTime', {minutes: state.minutes, hours: state.minutes / 60}); }
+function setSeason(season) {
+  state.season = season;
+  const resetWeather = (season === 'winter' && state.weather === 'rain') || (season !== 'winter' && state.weather === 'snow');
+  sendEnvironmentCommand({ cmd: 'season', value: season });
+  if (resetWeather) setWeather('clear');
+}
+function setWeather(weather) {
+  state.weather = weather;
+  sendEnvironmentCommand({ cmd: 'weather', value: weather });
+}
+function sendTime() { sendEnvironmentCommand({ cmd: 'time', hour: state.minutes / 60 }); }
 function action(method) {
   if (props.panel === 'toolbar' && ['ui.gallery','ui.favorites','ui.apartments'].includes(method)) {
     if (method === 'ui.apartments') { state.view = 'apartments'; send(method, { mode: 'facade', filters: apartments.snapshot().filters }); }
@@ -172,7 +183,14 @@ function action(method) {
     if (state.view !== 'saved' && state.view !== 'gallery') previousView.value = state.view;
     state.view = method === 'ui.favorites' ? 'saved' : 'gallery'; return;
   }
-  if (method === 'scene.screenshot') { apartments.capture(); return; }
+  if (method === 'scene.screenshot') {
+    const captureId = apartments.capture();
+    // Only the local browser preview supplies a stand-in for the Unreal response.
+    if (props.preview && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) {
+      setTimeout(() => apartments.setScreenshot({ captureId, url: new URL('assets/background.png', location.href).href }), 350);
+    }
+    return;
+  }
   if (['ui.info','scene.home'].includes(method)) { apartments.close(); windowViewIndex.value = null; }
   if (method === 'ui.info') state.view = state.view === 'home' ? (chapterIndex.items[0]?.chapter || 'home') : 'home';
   if (method === 'scene.home') state.view = 'home';
@@ -227,7 +245,7 @@ async function toggleFavorite(propertyOrId = apartmentState.selected?.id) {
   const id = typeof propertyOrId === 'object' && propertyOrId ? propertyOrId.id : propertyOrId;
   const type = typeof propertyOrId === 'object' && propertyOrId ? propertyOrId.type : 'apartment';
   const before = apartmentState.favoriteItems.find(item => item.type === type && item.id === id);
-  if (apartmentState.materialsStatus && !hasApartmentSession.value && ['saved', 'fourCenter', 'fourLeft', 'fourNavigation'].includes(props.browserPanel)) {
+  if (apartmentState.materialsStatus && !hasApartmentSession.value && ['saved', 'fourCenter', 'fourLeft', 'fourNavigation', 'fourRight'].includes(props.browserPanel)) {
     if (apartmentState.materialsStatus === 'ready' && !apartmentState.favoriteBusy && Number.isSafeInteger(id) && id > 0) {
       send('ui.apartments.state', { panel: props.browserPanel, favoriteChange: { type, id, present: !before } });
     }
@@ -426,7 +444,7 @@ function applyState(next) {
   if (props.group === 'overlay' && next.overlay === null) exitOpen.value = false;
   if (typeof next.minutes === 'number' && Number.isFinite(next.minutes)) state.minutes = Math.max(0, Math.min(1439, Math.round(next.minutes)));
   if (['summer', 'autumn', 'winter'].includes(next.season)) state.season = next.season;
-  if (['clear', 'partlyCloudy', 'overcast', 'rain'].includes(next.weather)) state.weather = next.weather;
+  if (['clear', 'cloudy', 'partlyCloudy', 'overcast', 'rain', 'snow'].includes(next.weather)) state.weather = ['partlyCloudy', 'overcast'].includes(next.weather) ? 'cloudy' : next.weather;
   if (typeof next.hidden === 'boolean') state.hidden = next.hidden;
   if (['home','apartments','saved','gallery'].includes(next.view) || chapterIndex.items.some(item => item.chapter === next.view)
       || (typeof next.view === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(next.view))) {
@@ -439,7 +457,12 @@ function applyState(next) {
       if (chapterIndex.items.some(item => item.chapter === chapter) && (target === null || typeof target === 'string')) state.chapterTargets[chapter] = target;
     }
   }
-  if (next.materials && typeof next.materials === 'object') apartments.setMaterials(next.materials);
+  if (next.materials && typeof next.materials === 'object') {
+    const accepted = apartments.setMaterials(next.materials);
+    if (props.group === 'right' && accepted && !rightMaterialsReady.value &&
+        (!next.materials.status || next.materials.status === 'ready') &&
+        Array.isArray(next.materials.favorites) && Array.isArray(next.materials.screenshots)) rightMaterialsReady.value = true;
+  }
   if (state.view === 'apartments' && (props.panel === 'full' || profile)) return apartments.open(false).then(async () => {
     if (state.view !== 'apartments' || !apartmentState.active) return;
     await apartments.restore(next.apartments);
@@ -470,7 +493,7 @@ defineExpose({setState, applyApartmentState, publishApartmentState, selectPresen
 </script>
 <template>
   <main ref="root" id="presentation" :class="{ 'window-active': windowViewIndex !== null }" :data-view="state.view" :inert="group !== 'center' && (apartmentState.detailsOpen || windowViewIndex !== null)" :aria-hidden="group !== 'center' && (apartmentState.detailsOpen || windowViewIndex !== null) || undefined" aria-label="Управление презентацией">
-    <SessionExitButton v-if="panel === 'exit' || group === 'right'" @exit="group === 'right' ? requestGroupExit() : send('ui.session.end')" />
+    <SessionExitButton v-if="panel === 'exit'" @exit="group === 'right' ? requestGroupExit() : send('ui.session.end')" />
     <ApartmentSceneControls v-if="(panel === 'full' || group === 'navigation') && state.view === 'apartments' && (!profile || ['navigation','center'].includes(group))" :parts="sceneParts" :pinned-sections="group === 'navigation'" :state="apartmentState" :preview="preview" :has-session="hasApartmentSession" @filter="apartments.setFilters" @property-type="apartments.setPropertyType($event, true, {keepList: true})" @floor="apartments.setFloor" @floor-close="closeFloorSelector" @select="apartments.select($event,true)" @details="listApartmentAction($event, 'details')" @favorite="toggleFavorite($event)" @tour="listApartmentAction($event, 'tour')" @window-view="listApartmentAction($event, 'window')" @close-list="apartments.closeList" @close="closeApartments" />
     <SavedPanel v-if="owns('saved') && (panel === 'full' || panel === 'saved') && state.view === 'saved'" :state="apartmentState" @close="closeSaved" @favorite="toggleFavorite" @remove-screenshot="removeSavedScreenshot" @retry-materials="retrySavedMaterials" @open-apartment="openSavedApartment" @open-apartments="openApartmentsFromSaved" />
     <GalleryPanel v-if="owns('gallery') && (panel === 'full' || panel === 'gallery') && state.view === 'gallery'" :remote-viewer="group === 'center'" @open-viewer="send('ui.gallery.viewer.open', $event)" @close="closeSaved" />
@@ -489,14 +512,13 @@ defineExpose({setState, applyApartmentState, publishApartmentState, selectPresen
         <div class="time-heading"><img src="assets/moon.svg" alt="" width="20" height="20"><output id="clock">{{ clock }}</output><img src="assets/horizon.svg" alt="" width="20" height="20"></div>
         <input id="time" type="range" min="0" max="1439" v-model.number="state.minutes" :style="{'--progress': (state.minutes / 1439 * 100) + '%'}" @input="sendTime" aria-label="Время суток">
         <div class="seasons" role="group" aria-label="Время года">
-          <button data-season="summer" :aria-pressed="state.season === 'summer'" @click="setSeason('summer')">Весна / Лето</button><button data-season="autumn" :aria-pressed="state.season === 'autumn'" @click="setSeason('autumn')">Осень</button><button data-season="winter" :aria-pressed="state.season === 'winter'" @click="setSeason('winter')">Зима</button>
+          <button data-season="summer" :aria-pressed="state.season === 'summer'" @click="setSeason('summer')">Лето</button><button data-season="autumn" :aria-pressed="state.season === 'autumn'" @click="setSeason('autumn')">Осень</button><button data-season="winter" :aria-pressed="state.season === 'winter'" @click="setSeason('winter')">Зима</button>
         </div>
-        <div v-if="state.season === 'winter'" class="winter-mode">Зимний режим <span class="winter-mode-icon"><img src="assets/snowflake.svg" alt=""></span></div>
-        <div v-if="state.season !== 'winter'" class="weather" role="group" aria-label="Погода">
-          <button data-weather="clear" :aria-pressed="state.weather === 'clear'" @click="setWeather('clear')" aria-label="Ясно" title="Ясно"><img src="assets/sun.svg" alt=""></button>
-          <button data-weather="partlyCloudy" :aria-pressed="state.weather === 'partlyCloudy'" @click="setWeather('partlyCloudy')" aria-label="Переменная облачность" title="Переменная облачность"><img src="assets/partly.svg" alt=""></button>
-          <button data-weather="overcast" :aria-pressed="state.weather === 'overcast'" @click="setWeather('overcast')" aria-label="Пасмурно" title="Пасмурно"><img src="assets/cloud.svg" alt=""></button>
-          <button data-weather="rain" :aria-pressed="state.weather === 'rain'" @click="setWeather('rain')" aria-label="Дождь" title="Дождь"><img src="assets/rain.svg" alt=""></button>
+        <div class="weather" role="group" aria-label="Погода">
+          <button data-weather="clear" :aria-pressed="state.weather === 'clear'" @click="setWeather('clear')" aria-label="Ясно" title="Ясно"><img src="assets/weather-figma-sun.svg" alt=""></button>
+          <button data-weather="cloudy" :aria-pressed="state.weather === 'cloudy'" @click="setWeather('cloudy')" aria-label="Облачно" title="Облачно"><img src="assets/weather-figma-cloud-sun.svg" alt=""></button>
+          <button v-if="state.season === 'winter'" data-weather="snow" :aria-pressed="state.weather === 'snow'" @click="setWeather('snow')" aria-label="Снег" title="Снег"><img src="assets/weather-figma-snow.svg" alt=""></button>
+          <button v-else data-weather="rain" :aria-pressed="state.weather === 'rain'" @click="setWeather('rain')" aria-label="Дождь" title="Дождь"><img src="assets/weather-figma-rain.svg" alt=""></button>
         </div>
       </div>
       <div v-if="!profile && panel === 'full' && state.view === 'apartments'" class="full-apartment-filters">
@@ -512,11 +534,13 @@ defineExpose({setState, applyApartmentState, publishApartmentState, selectPresen
         <VerticalSelector v-if="isInteriorChapter && interiorTarget && !interiorSelectorHidden" class="interior-view-selector" title="Вид" :items="interiorViewOptions" :selected="interiorViewIndex" @select="selectInteriorView" @close="interiorSelectorHidden = true" />
       </div>
     </section>
-    <ApartmentCard v-if="!profile && panel === 'full' && state.view === 'apartments' && apartmentState.mode !== 'list'" :state="apartmentState" :has-session="hasApartmentSession" @details="apartments.details" @favorite="toggleFavorite" @tour="apartments.requestView('tour')" @window-view="openWindowView" @close="apartments.select({id:null},true)" @close-capture="apartments.clearCapture" @retry="apartments.select({id:apartmentState.selectedId})" />
-    <div v-if="group === 'right'" class="group-right-content apartmentRight">
-      <ApartmentRightStack :state="apartmentState" :has-session="hasApartmentSession" @details="apartments.details" @favorite="toggleFavorite()" @tour="apartments.requestView('tour')" @window-view="openWindowView" @close="apartments.select({id:null},true)" @retry="apartments.select({id:apartmentState.selectedId})" />
+    <div v-if="!profile && panel === 'full'" class="full-right-stack">
+    <ApartmentCard v-if="state.view === 'apartments' && apartmentState.mode !== 'list'" :show-capture="false" :state="apartmentState" :has-session="hasApartmentSession" @details="apartments.details" @favorite="toggleFavorite" @tour="apartments.requestView('tour')" @window-view="openWindowView" @close="apartments.select({id:null},true)" @close-capture="apartments.clearCapture" @retry="apartments.select({id:apartmentState.selectedId})" />
+    <div v-if="notices.length" class="saved-notices" aria-live="polite"><MaterialNotice v-for="notice in notices" :key="notice.id" :kind="notice.kind" :item="notice.item" @close="removeNotice(notice.id)" /></div>
     </div>
-    <div v-if="!profile && panel === 'full' && notices.length" class="saved-notices" aria-live="polite"><article v-for="notice in notices" :key="notice.id" class="saved-notice glass"><div><strong>{{ notice.kind === 'screenshot' ? 'Снимок сохранён' : notice.kind === 'favorite' ? 'Добавлено в избранное' : 'Удалено из избранного' }}</strong><CloseButton size="small" :label="'Закрыть уведомление ' + notice.id" @click="removeNotice(notice.id)" /></div><img v-if="notice.kind === 'screenshot'" :src="notice.item.url" alt="Миниатюра снимка"><template v-else><img v-if="mediaUrl(notice.item.apartment?.planImage)" :src="mediaUrl(notice.item.apartment.planImage)" alt="Планировка"><p>{{ notice.item.type === 'apartment' ? apartmentTitle(notice.item) : notice.item.type === 'parking' ? 'Машино-место' : 'Кладовая' }}<br>{{ priceText(notice.item.price) }}</p></template></article></div>
+    <div v-if="group === 'right'" class="group-right-content apartmentRight">
+      <ApartmentRightStack :state="apartmentState" :has-session="hasApartmentSession" :notifications-ready="rightMaterialsReady" auto-dismiss @details="apartments.details" @favorite="toggleFavorite()" @tour="apartments.requestView('tour')" @window-view="openWindowView" @close="apartments.select({id:null},true)" @retry="apartments.select({id:apartmentState.selectedId})" />
+    </div>
     <button v-if="!profile && (panel === 'full' || panel === 'compass')" class="compass" data-action="scene.resetNorth" @click="action('scene.resetNorth')" title="На север" aria-label="На север"><img src="assets/compass.svg" alt=""></button>
     <button v-if="!profile && panel === 'full' && state.view !== 'apartments'" class="session-exit glass" aria-label="Выйти из сессии" title="Выйти из сессии" @click="exitOpen = true">↪</button>
     <nav v-if="owns('toolbar') && (panel === 'full' || panel === 'toolbar')" class="bottom" aria-label="Действия">

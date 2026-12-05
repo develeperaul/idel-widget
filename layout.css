@@ -1,7 +1,8 @@
 /* A single logical desktop canvas, including fixed/teleported overlays. */
 html[data-idel-layout=uniform]{overflow:hidden}
-html[data-idel-layout=uniform] body{position:absolute;left:0;top:0;width:var(--idel-width);height:var(--idel-height);transform:scale(var(--idel-scale));transform-origin:top left;overflow:hidden}
-html[data-idel-layout=uniform] #presentation{height:100%;min-height:0}
+html[data-idel-layout=uniform] body{position:absolute;left:0;top:0;transform:scale(var(--idel-scale));transform-origin:top left;overflow:hidden}
+html[data-idel-layout=uniform] body:not([data-four-role=left]):not([data-four-role=right]){width:var(--idel-width);height:var(--idel-height)}
+html[data-idel-layout=uniform] body:not([data-four-role=left]):not([data-four-role=right]) #presentation{height:100%;min-height:0}
 html[data-idel-layout=uniform] .top{width:297px}
 html[data-idel-layout=uniform] .bottom{width:294px}
 /* Keep API descriptions above the bottom toolbar; the text remains scrollable. */

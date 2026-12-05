@@ -1,10 +1,12 @@
 import { getLayoutScale } from './layout.js';
 import { send } from './bridge.js';
+import { nextTick } from 'vue';
 
 export const fourBrowserProfiles = Object.freeze({
   fourLeft: { role: 'left', panel: 'full', areas: ['environment', 'description', 'filters', 'floors'] },
   fourNavigation: { role: 'navigation', panel: 'navigation', areas: ['navigation', 'sections'] },
   fourFullscreen: { role: 'fullscreen', panel: 'full', areas: ['details', 'window'] },
+  fourRight: { role: 'right', panel: 'full', areas: ['card', 'notices'] },
   fourCenter: { role: 'center', panel: 'full', areas: ['saved', 'list', 'gallery'] },
 });
 export function getFourBrowserProfile(panel) {
@@ -15,10 +17,11 @@ export function getFourBrowserProfile(panel) {
 // changing this page's CSS does not resize a native Web Browser or its hit box.
 export function createFourPanelRuntime(panel) {
   const role = getFourBrowserProfile(panel).role;
-  const limits = { maxWidth: role === 'left' ? 426 : role === 'navigation' ? 910 : 1223, maxHeight: role === 'left' ? 900 : role === 'navigation' ? 180 : 1000 };
+  const limits = { maxWidth: role === 'left' ? 426 : role === 'right' ? 227 : role === 'navigation' ? 910 : 1223, maxHeight: role === 'left' ? 900 : role === 'right' ? 800 : role === 'navigation' ? 180 : 1000 };
   const root = document.documentElement;
-  let frame = 0, observer, mutation, previous = '', size = null, stopped = false, dpiScale = 1;
-  const selectors = role === 'left' ? '.top' : role === 'navigation' ? '.location-controls, .apt-section-switcher' : role === 'center' ? '.saved-panel, .apt-list, .gallery-panel' : '#welcome, #session-screen, .apartment-details, .apt-window-view, .apt-number-dialog[open]';
+  let frame = 0, scheduled = false, observer, mutation, previous = '', pendingKey = '', resizeTimer = 0, size = null, stopped = false, dpiScale = 1;
+  const settleResize = role === 'left' || role === 'right';
+  const selectors = role === 'left' ? '.top' : role === 'navigation' ? '.location-controls, .apt-section-switcher' : role === 'right' ? '.group-right-content' : role === 'center' ? '.saved-panel, .apt-list, .gallery-panel' : '#welcome, #session-screen, .complex-selection, .apartment-details, .apt-window-view, .apt-number-dialog[open]';
   function visible(el) {
     for (let n = el; n instanceof Element; n = n.parentElement) {
       if (n.hidden) return false;
@@ -54,9 +57,31 @@ export function createFourPanelRuntime(panel) {
     else { width = Math.min(width, limits.maxWidth); height = Math.min(height, limits.maxHeight); }
     size = { panel, width, height, scale, pixelWidth: Math.ceil(width * scale), pixelHeight: Math.ceil(height * scale), umgWidth: width * scale / dpiScale, umgHeight: height * scale / dpiScale, visible: !!rects.length, modal: ['fullscreen', 'center'].includes(role) && !!rects.length };
     const key = JSON.stringify(size);
-    if (key !== previous) { previous = key; send('ui.panel.resize', size); }
+    if (!settleResize) {
+      if (key !== previous) { previous = key; send('ui.panel.resize', size); }
+    } else if (key !== pendingKey) {
+      clearTimeout(resizeTimer);
+      pendingKey = key;
+      if (key !== previous) {
+        const nextSize = size;
+        resizeTimer = setTimeout(() => {
+          resizeTimer = 0;
+          if (!stopped && pendingKey === key && key !== previous) {
+            previous = key;
+            send('ui.panel.resize', nextSize);
+          }
+        }, 120);
+      }
+    }
   }
-  function schedule() { if (!stopped && !frame) frame = requestAnimationFrame(measure); }
+  function schedule() {
+    if (stopped || scheduled || frame) return;
+    scheduled = true;
+    nextTick(() => {
+      scheduled = false;
+      if (!stopped && !frame) frame = requestAnimationFrame(measure);
+    });
+  }
   function setConstraints(value = {}) {
     for (const key of ['maxWidth', 'maxHeight']) if (Number.isFinite(value[key]) && value[key] > 0) limits[key] = Math.max(1, Math.round(value[key]));
     configure();
@@ -70,19 +95,21 @@ export function createFourPanelRuntime(panel) {
     const scale = portrait ? 1 : Math.min(value.width / 1920, value.height / 1080);
     const margin = portrait ? 16 : 40;
     const logicalWidth = value.width / scale, logicalHeight = value.height / scale;
-    const reserved = role === 'left' ? 180 + 8 : 0;
-    setConstraints({ scale, maxWidth: Math.min(role === 'left' ? 426 : role === 'navigation' ? 910 : 1223, Math.max(1, logicalWidth - 2 * margin)), maxHeight: Math.min(role === 'navigation' ? 180 : role === 'center' ? 1000 : logicalHeight, Math.max(1, logicalHeight - 2 * margin - reserved)) });
+    const reserved = role === 'left' || role === 'right' ? 180 + 8 : 0;
+    setConstraints({ scale, maxWidth: Math.min(role === 'left' ? 426 : role === 'right' ? 227 : role === 'navigation' ? 910 : 1223, Math.max(1, logicalWidth - 2 * margin)), maxHeight: Math.min(role === 'navigation' ? 180 : role === 'center' ? 1000 : logicalHeight, Math.max(1, logicalHeight - 2 * margin - reserved)) });
     return true;
   }
   return {
     getSize: () => size && { ...size }, setConstraints, setViewport,
     start() {
       configure();
-      observer = new ResizeObserver(schedule); observer.observe(document.body);
+      observer = new ResizeObserver(schedule);
+      // Observe the actual content roots, not the native browser viewport.
+      document.querySelectorAll(selectors).forEach(el => observer.observe(el));
       mutation = new MutationObserver(schedule); mutation.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['style', 'hidden', 'class', 'inert'] });
       window.addEventListener('resize', schedule); document.addEventListener('load', schedule, true);
       document.fonts?.ready.then(schedule); schedule();
     },
-    dispose() { stopped = true; cancelAnimationFrame(frame); observer?.disconnect(); mutation?.disconnect(); window.removeEventListener('resize', schedule); document.removeEventListener('load', schedule, true); },
+    dispose() { stopped = true; clearTimeout(resizeTimer); cancelAnimationFrame(frame); observer?.disconnect(); mutation?.disconnect(); window.removeEventListener('resize', schedule); document.removeEventListener('load', schedule, true); },
   };
 }
