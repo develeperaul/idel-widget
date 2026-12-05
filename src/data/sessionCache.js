@@ -7,7 +7,7 @@ export function publicResource(path) {
   if (typeof path !== 'string' || path.length > 4096 || /^[/\\]|:|#/.test(path)) throw new Error('Недопустимый ресурс кэша.');
   const url = new URL(path, 'https://cache.invalid/');
   const name = url.pathname.slice(1);
-  if (!['managers', 'sections', 'presentation/chapters', 'presentation/objects', 'presentation/gallery', 'properties', 'properties/filters'].includes(name) && !/^properties\/(apartment|parking|storage)\/[1-9]\d*$/.test(name)) throw new Error('Ресурс не относится к общему кэшу.');
+  if (!['managers', 'complexes', 'sections', 'presentation/chapters', 'presentation/objects', 'presentation/gallery', 'properties', 'properties/filters'].includes(name) && !/^properties\/(apartment|parking|storage)\/[1-9]\d*$/.test(name)) throw new Error('Ресурс не относится к общему кэшу.');
   const pairs = [...url.searchParams].sort(([a,av],[b,bv]) => a.localeCompare(b) || av.localeCompare(bv));
   const query = new URLSearchParams(pairs).toString();
   return { name, params: url.searchParams, key: name + (query ? '?' + query : '') };
@@ -72,12 +72,13 @@ export function createSessionCache({ fetchResource, onStatus = () => {}, timeout
       return result;
     });
   }
-  function catalogue(type) {
+  function catalogue(type, complex = '') {
     if (!types.includes(type)) return Promise.reject(new Error('Неверный тип объекта.'));
-    return enqueue('catalogue:' + type, async () => {
+    if (complex && !/^[1-9]\d*$/.test(complex)) return Promise.reject(new Error('Неверный ЖК.'));
+    return enqueue('catalogue:' + type + (complex ? ':' + complex : ''), async () => {
       const items=[], ids=new Set();
       for (let page=1;page<=10000;page++) {
-        const result=await fetchOne(`properties?type=${type}&limit=100&page=${page}&${statusQuery()}`);
+        const result=await fetchOne(`properties?type=${type}&limit=100&page=${page}&${statusQuery()}${complex ? `&residentialComplex=${complex}` : ''}`);
         if (!Array.isArray(result?.items) || typeof result?.meta?.hasNext !== 'boolean') throw new Error('Неверный каталог.');
         for(const item of result.items) {
           if (!Number.isSafeInteger(item?.id) || item.type!==type || ids.has(item.id)) throw new Error('Неверный объект каталога.');
@@ -93,7 +94,7 @@ export function createSessionCache({ fetchResource, onStatus = () => {}, timeout
     const {name,params}=publicResource(path);
     if (name==='properties') {
       const type=params.get('type')||'apartment';
-      return queryCatalogue((await catalogue(type)).items,params);
+      return queryCatalogue((await catalogue(type,params.get('residentialComplex')||'')).items,params);
     }
     const detail=/^properties\/(apartment|parking|storage)\/([1-9]\d*)$/.exec(name);
     if (detail) {
@@ -104,8 +105,10 @@ export function createSessionCache({ fetchResource, onStatus = () => {}, timeout
     // id/target/category are projections of the complete preloaded chapter.
     if (name==='presentation/objects') {
       const chapter=params.get('chapter');
-      if (!chapter || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(chapter) || (chapterIds.size && !chapterIds.has(chapter))) throw new Error('Неверный раздел.');
-      const result=await readRaw(`presentation/objects?chapter=${chapter}`);
+      const complex=params.get('residentialComplex');
+      if (complex && !/^[1-9]\d*$/.test(complex)) throw new Error('Неверный ЖК.');
+      if (!chapter || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(chapter) || (!complex && chapterIds.size && !chapterIds.has(chapter))) throw new Error('Неверный раздел.');
+      const result=await readRaw(`presentation/objects?chapter=${chapter}${complex ? `&residentialComplex=${complex}` : ''}`);
       const items=result.items.filter(x=>(!params.has('id')||String(x.id)===params.get('id'))&&(!params.has('target')||x.target===params.get('target'))&&(!params.has('category')||x.category===params.get('category')));
       return {...result,items,meta:{...result.meta,total:items.length}};
     }
@@ -125,7 +128,7 @@ export function createSessionCache({ fetchResource, onStatus = () => {}, timeout
   }
   async function retry() {
     const jobs=[];
-    for(const [key,task] of tasks) if(task.state==='error') jobs.push(key.startsWith('catalogue:')?catalogue(key.slice(10)):readRaw(key));
+    for(const [key,task] of tasks) if(task.state==='error') { const parts=key.split(':'); jobs.push(parts[0]==='catalogue'?catalogue(parts[1],parts[2]||''):readRaw(key)); }
     await Promise.allSettled(jobs);return status();
   }
   function dispose() { disposed=true; for(const controller of active) controller.abort(); for(const job of queue.splice(0))job.reject(new Error('Хранилище закрыто.')); }
@@ -133,7 +136,7 @@ export function createSessionCache({ fetchResource, onStatus = () => {}, timeout
 }
 
 function queryCatalogue(source,params) {
-  const allowed=new Set(['type','page','limit','status[]','section','number','areaFrom','areaTo','priceFrom','priceTo','features[]','rooms[]','studio','floorFrom','floorTo','level','size','sort','order']);
+  const allowed=new Set(['type','page','limit','status[]','section','number','areaFrom','areaTo','priceFrom','priceTo','features[]','rooms[]','studio','floorFrom','floorTo','level','size','sort','order','residentialComplex']);
   for(const key of params.keys())if(!allowed.has(key))throw new Error('Неизвестный фильтр.');
   const page=Number(params.get('page')||1),limit=Number(params.get('limit')||20);
   if(!Number.isInteger(page)||page<1||!Number.isInteger(limit)||limit<1||limit>100)throw new Error('Неверная страница.');

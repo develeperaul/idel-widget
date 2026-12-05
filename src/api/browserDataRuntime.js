@@ -1,13 +1,13 @@
 import { send } from '../bridge.js';
 import { createSessionCache, publicResource } from '../data/sessionCache.js';
 import { setDataGateway } from './dataGateway.js';
-import { catalogRequestDirect } from './catalog.js';
+import { catalogRequest, catalogRequestDirect } from './catalog.js';
 import { loadSessionManagers, realSessionEnabled } from './session.js';
 
 export function createBrowserDataRuntime(panel) {
   const isolated = panel !== 'full';
   const enabled = isolated && window.IdelConfig?.dataMode !== 'standalone' && new URLSearchParams(location.search).get('data') !== 'standalone';
-  if (!enabled) return { api: { role:'standalone', read:catalogRequestDirect }, start() {}, dispose() {} };
+  if (!enabled) return { api: { role:'standalone', read:catalogRequest }, start() {}, dispose() {} };
   let stopped=false;
   if (panel === 'session' || panel === 'fourFullscreen') {
     const handling = new Set();

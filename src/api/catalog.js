@@ -1,9 +1,26 @@
 import { throughDataGateway } from './dataGateway.js';
 const configuredBase = window.IdelConfig?.apiBaseUrl || import.meta.env.VITE_API_BASE_URL || 'https://idel.yes-project.ru/api';
 export const apiBase = new URL(configuredBase.replace(/\/$/, '') + '/', location.href);
+let activeComplexId = '';
+export function setActiveComplexId(id) {
+  if (id !== '' && !/^[1-9]\d*$/.test(String(id))) throw new Error('Неверный ID жилого комплекса.');
+  activeComplexId = String(id);
+}
+export function getActiveComplexId() { return activeComplexId; }
+function scopedPath(path) {
+  if (!activeComplexId) return path;
+  const url = new URL(path, 'https://idel.invalid/');
+  const supported = new Set(['/presentation/chapters', '/presentation/objects', '/presentation/gallery', '/sections', '/properties', '/properties/filters']);
+  if (!supported.has(url.pathname)) return path;
+  url.searchParams.set('residentialComplex', activeComplexId);
+  return url.pathname.slice(1) + '?' + url.searchParams.toString();
+}
 
 export async function catalogRequest(path, { signal, token, method = 'GET', body, expectedStatus } = {}) {
-  return throughDataGateway(path, { signal, token, method, body, expectedStatus }, catalogRequestDirect);
+  if (activeComplexId && /^(?:properties(?:\/|\?|$)|sections(?:\?|$))/.test(path)) {
+    throw new Error('Каталог ещё не связан с выбранным жилым комплексом.');
+  }
+  return throughDataGateway(scopedPath(path), { signal, token, method, body, expectedStatus }, catalogRequestDirect);
 }
 
 export async function catalogRequestDirect(path, { signal, token, method = 'GET', body, cache, expectedStatus } = {}) {

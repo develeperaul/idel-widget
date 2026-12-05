@@ -1,0 +1,18 @@
+import { catalogRequest, mediaUrl } from './catalog.js';
+
+/** Load the active directory without inventing project identifiers or media. */
+export async function loadComplexes({ signal } = {}) {
+  const data = await catalogRequest('complexes', { signal });
+  if (!Array.isArray(data?.items)) throw new Error('Сервер вернул некорректный список ЖК.');
+  const ids = new Set();
+  return data.items.map(item => {
+    if (!Number.isSafeInteger(item?.id) || item.id < 1 || typeof item.name !== 'string' || !item.name.trim() || ids.has(item.id)) {
+      throw new Error('Сервер вернул некорректные данные ЖК.');
+    }
+    ids.add(item.id);
+    const images = Array.isArray(item.images) ? item.images.map(value => mediaUrl(value)).filter(Boolean) : [];
+    const preview = mediaUrl(item.previewImage);
+    if (!images.length && preview) images.push(preview);
+    return { id: String(item.id), name: item.name.trim(), logo: mediaUrl(item.logo), images };
+  });
+}
