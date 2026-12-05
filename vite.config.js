@@ -1,10 +1,13 @@
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
 import vue from '@vitejs/plugin-vue';
 
-export default defineConfig(({ command }) => ({
-  server: { port: 5175, strictPort: true, proxy: {
-    '/api': { target: 'https://idel.yes-project.ru', changeOrigin: true },
-    '/upload': { target: 'https://idel.yes-project.ru', changeOrigin: true },
+export default defineConfig(({ command, mode }) => {
+  const env = loadEnv(mode, process.cwd(), 'VITE_');
+  const target = env.VITE_API_PROXY_TARGET || 'https://idel.yes-project.ru';
+  return {
+  server: { host: env.VITE_DEV_HOST || '127.0.0.1', port: Number(env.VITE_DEV_PORT || 5175), strictPort: true, proxy: {
+    '/api': { target, changeOrigin: true },
+    '/upload': { target, changeOrigin: true },
   } },
   plugins: [
     vue({ template: { transformAssetUrls: false } }),
@@ -23,4 +26,5 @@ export default defineConfig(({ command }) => ({
     target: 'es2018',
     lib: { entry: 'src/main.js', name: 'IdelApp', formats: ['iife'], fileName: () => 'app.js' },
   },
-}));
+};
+});
