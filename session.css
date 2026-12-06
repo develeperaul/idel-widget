@@ -1,7 +1,9 @@
 @font-face{font-family:Unbounded;src:url('assets/Unbounded.ttf') format('truetype');font-weight:200 900;font-display:swap}
 [hidden]{display:none!important}
 #welcome{position:fixed;inset:0;cursor:pointer}
-.welcome-logo{position:absolute;top:60px;left:60px;width:201px;height:88px}
+.welcome-logo{position:absolute;top:60px;left:60px;width:201px;height:88px;object-fit:contain;object-position:left top}
+.welcome-logo-card{display:flex;align-items:center;padding:20px 32px;background:rgba(255,255,255,.9);border-radius:8px;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+.welcome-logo-card img{display:block;max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain}
 #start{position:absolute;left:60px;bottom:60px;height:51px;padding:0 20px;gap:8px;font-size:14px}
 .touch-hint{position:absolute;right:60px;bottom:60px;margin:0;display:flex;align-items:center;gap:12px;color:white;font-size:16px;font-weight:600}.touch-hint img{width:20px;height:20px}
 #session-screen{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;overflow:auto;padding:24px;pointer-events:auto;isolation:isolate}

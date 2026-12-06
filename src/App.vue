@@ -44,6 +44,12 @@ let complexRequest = null;
 let complexLoaded = false;
 let startPending = false;
 const selectedComplexId = ref(complexesPreview && demoComplexes.some(complex => complex.id === query.get('selectedComplexId')) ? query.get('selectedComplexId') : '');
+const selectedComplex = computed(() => complexes.value.find(complex => complex.id === selectedComplexId.value) || (selectedComplexId.value ? { name: '', logo: null, developerLogo: null } : null));
+const welcomeLogo = computed(() => {
+  if (!realComplexSelection || !complexes.value.length) return '';
+  const logo = complexes.value[0].developerLogo;
+  return logo && complexes.value.every(complex => complex.developerLogo === logo) ? logo : '';
+});
 const connectivityUnavailable = ref(false);
 function setConnectivity(value) {
   if (!sessionOwner || typeof value?.available !== 'boolean') return false;
@@ -96,8 +102,11 @@ async function prepareSaved() {
   savedFrame = requestAnimationFrame(check);
 }
 function setWidgetState(value) {
+  if (typeof value?.selectedComplexId === 'string') {
+    selectedComplexId.value = value.selectedComplexId;
+    if (value.selectedComplexId && !complexesPreview) refreshComplexes(false, true);
+  }
   if (group?.role === 'fullscreen') {
-    if (typeof value?.selectedComplexId === 'string' && complexes.value.some(complex => complex.id === value.selectedComplexId)) selectedComplexId.value = value.selectedComplexId;
     if (value?.screen === 'complexes') openComplexSelection();
     else if (['welcome', 'session', 'presentation', 'complete'].includes(value?.screen)) screen.value = value.screen;
     else if (value?.view === 'apartments' && value?.apartments?.detailsOpen) screen.value = 'presentation';
@@ -112,8 +121,8 @@ function setWidgetState(value) {
 function onSavedResize() {
   if (panel === 'saved' && presentation.value?.getState().view === 'saved') prepareSaved();
 }
-function refreshComplexes(force = false) {
-  if (!realComplexSelection) return Promise.resolve(null);
+function refreshComplexes(force = false, forPanel = false) {
+  if (!realComplexSelection && !forPanel) return Promise.resolve(null);
   if (complexRequest) return complexRequest;
   if (complexLoaded && !force) return Promise.resolve(complexes.value);
   complexLoading.value = true; complexError.value = '';
@@ -214,7 +223,7 @@ onMounted(() => {
   console.log('IDEL:DEBUG onMounted panel=' + panel + ' isolated=' + isolated);
   send('ui.ready', { version: 1, panel });
   const startup = dataRuntime.start();
-  if (localComplexPreview) refreshComplexes();
+  if (localComplexPreview || (sessionOwner && realComplexSelection)) refreshComplexes();
   if (publishPointLabels) {
     Promise.resolve(startup).then(() => {
       if (!disposed) return publishPointLabels();
@@ -287,10 +296,10 @@ onUnmounted(() => { disposed = true; panelRuntime?.dispose(); if (group) delete 
   <ComplexSelection v-if="screen === 'complexes'" :complexes="complexes" :selected-id="selectedComplexId" :loading="complexLoading" :error="complexError" @select="selectComplex" @close="closeComplexSelection" @retry="retryComplexes" />
   <OfflineDialog v-if="connectivityUnavailable" server-unavailable @close="dismissConnectivity" />
   <GalleryViewer v-if="galleryViewer" :items="galleryViewer.items" :initial-index="galleryViewer.index" @close="galleryViewer = null; send('ui.gallery.viewer.close', {})" />
-  <WelcomeScreen ref="welcome" :hidden="screen !== 'welcome'" @start="start" />
+  <WelcomeScreen ref="welcome" :logo="welcomeLogo" :hidden="screen !== 'welcome'" @start="start" />
   <SessionForm ref="form" :hidden="screen !== 'session'" @close="reset" @enter="finish" />
   <ApartmentIsolatedPanel v-if="apartmentPanel" ref="presentation" :panel="panel" />
-  <PresentationPanel v-else :key="localComplexPreview ? selectedComplexId : 'default'" ref="presentation" :panel="group?.panel || panel" :group="group?.role || ''" :browser-panel="panel" :initial-view="previewView || ''" :preview="!group && query.get('mode') !== 'unreal'" :end-session="reset" :hidden="screen !== 'presentation'" />
+  <PresentationPanel v-else :key="localComplexPreview ? selectedComplexId : 'default'" ref="presentation" :complex="selectedComplex" :panel="group?.panel || panel" :group="group?.role || ''" :browser-panel="panel" :initial-view="previewView || ''" :preview="!group && query.get('mode') !== 'unreal'" :end-session="reset" :hidden="screen !== 'presentation'" />
   <aside v-if="sessionOwner && cacheStatus?.started && cacheHasErrors && (group ? ['welcome','session'].includes(screen) : screen!=='complete')" class="data-cache-status glass" role="status" aria-live="polite">
     <template v-if="cacheHasErrors"><span>Часть данных недоступна.</span><button type="button" @click="dataRuntime.api.retry()">Повторить загрузку</button></template>
   </aside>

@@ -23,7 +23,7 @@ import SavedPanel from './SavedPanel.vue';
 import SessionExitButton from './SessionExitButton.vue';
 import GalleryPanel from './GalleryPanel.vue';
 import { apartmentTitle, mediaUrl, priceText } from '../api/catalog.js';
-const props = defineProps({ panel: { type: String, default: 'full' }, group: { type: String, default: '' }, browserPanel: String, initialView: { type: String, default: '' }, preview: Boolean, endSession: Function });
+const props = defineProps({ complex: { type: Object, default: null }, panel: { type: String, default: 'full' }, group: { type: String, default: '' }, browserPanel: String, initialView: { type: String, default: '' }, preview: Boolean, endSession: Function });
 const profile = getFourBrowserProfile(props.browserPanel);
 const owns = area => !profile || profile.areas.includes(area);
 let applyingGroupState = false;
@@ -506,8 +506,8 @@ defineExpose({setState, applyApartmentState, publishApartmentState, selectPresen
       <ProjectDescription :target="descriptionTarget" />
     </section>
     <section v-if="owns('environment') && (panel === 'full' || panel === 'environment')" class="top" :class="{ 'has-description': panel === 'full' && detailChapter }" aria-label="Окружение">
-      <div class="glass project"><span>«Идель. Квартал на Сенной»</span><img src="assets/brand.svg" alt="" width="24" height="24"></div>
-      <div class="glass logo"><img src="assets/logo.svg" alt="Идель" width="114" height="20"></div>
+      <div class="glass project"><span>{{ complex ? complex.name : '«Идель. Квартал на Сенной»' }}</span><img v-if="complex?.logo" :src="complex.logo" :alt="`Логотип ${complex.name}`" class="complex-logo"><img v-else-if="!complex" src="assets/brand.svg" alt="" width="24" height="24"></div>
+      <div class="glass logo"><img v-if="complex?.developerLogo" :src="complex.developerLogo" alt="Логотип застройщика" class="developer-logo"><img v-else-if="!complex" src="assets/logo.svg" alt="Идель" width="114" height="20"></div>
       <div class="glass environment" :class="{ 'environment-winter': state.season === 'winter' }">
         <div class="time-heading"><img src="assets/moon.svg" alt="" width="20" height="20"><output id="clock">{{ clock }}</output><img src="assets/horizon.svg" alt="" width="20" height="20"></div>
         <input id="time" type="range" min="0" max="1439" v-model.number="state.minutes" :style="{'--progress': (state.minutes / 1439 * 100) + '%'}" @input="sendTime" aria-label="Время суток">

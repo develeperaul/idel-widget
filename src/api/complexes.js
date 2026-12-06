@@ -13,6 +13,6 @@ export async function loadComplexes({ signal } = {}) {
     const images = Array.isArray(item.images) ? item.images.map(value => mediaUrl(value)).filter(Boolean) : [];
     const preview = mediaUrl(item.previewImage);
     if (!images.length && preview) images.push(preview);
-    return { id: String(item.id), name: item.name.trim(), logo: mediaUrl(item.logo), images };
+    return { id: String(item.id), name: item.name.trim(), logo: mediaUrl(item.logo), developerLogo: mediaUrl(item.developerLogo), images };
   });
 }
