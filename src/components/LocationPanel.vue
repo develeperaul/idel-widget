@@ -7,10 +7,10 @@ const props = defineProps({ categories: { type: Array, default: () => [] }, sele
 const emit = defineEmits(['toggle-category', 'select-chapter']);
 const { scrollEvents, captureClick } = useHorizontalScroll();
 function categoryIcon(category) {
-  return mediaUrl(props.selectedCategories.includes(category.id) && category.iconActiveUrl ? category.iconActiveUrl : category.iconUrl);
+  return mediaUrl(!props.selectedCategories.includes(category.id) && category.iconActiveUrl ? category.iconActiveUrl : category.iconUrl);
 }
 function categoryStyle(category) {
-  if (props.selectedCategories.includes(category.id) || !/^#[\da-f]{6}$/i.test(category.iconBg ?? '')) return undefined;
+  if (!props.selectedCategories.includes(category.id) || !/^#[\da-f]{6}$/i.test(category.iconBg ?? '')) return undefined;
   return { backgroundColor: category.iconBg, color: 'white' };
 }
 </script>
