@@ -35,16 +35,16 @@ const path = require('node:path');
         await page.mouse.move(slider.x + slider.width * .3, slider.y + slider.height / 2);
         await page.mouse.down();
         await page.mouse.move(slider.x + slider.width * .7, slider.y + slider.height / 2, {steps: 8});
-        const commands = await page.evaluate(() => window.yesCommands.filter(command => command.cmd === 'time'));
+        const commands = await page.evaluate(() => window.panelCommands.filter(command => command.method === 'scene.setTime'));
         assert.ok(commands.length > 1, 'Time commands must arrive before mouse release');
         for (const command of commands) {
-          assert.ok(command.hour >= 0 && command.hour < 24);
-          assert.ok(Math.abs(command.hour * 60 - Math.round(command.hour * 60)) < 1e-8);
+          assert.ok(command.params.minutes >= 0 && command.params.minutes < 1440);
+          assert.equal(command.params.hours, command.params.minutes / 60);
         }
-        assert.equal(commands.at(-1).hour, (await page.locator('#time').inputValue()) / 60);
-        assert.equal(await page.evaluate(() => panelCommands.some(command => command.method === 'scene.setTime')), false);
+        assert.equal(commands.at(-1).params.minutes, Number(await page.locator('#time').inputValue()));
+        assert.equal(await page.evaluate(() => yesCommands.some(command => command.cmd === 'time')), false);
         await page.mouse.up();
-        assert.equal(await page.evaluate(() => window.yesCommands.filter(command => command.cmd === 'time').length), commands.length, 'Release must not duplicate the last command');
+        assert.equal(await page.evaluate(() => window.panelCommands.filter(command => command.method === 'scene.setTime').length), commands.length, 'Release must not duplicate the last command');
       }
       await page.screenshot({path:path.join(__dirname,`preview-panel-${panel}.png`)});
     }

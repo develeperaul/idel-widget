@@ -171,7 +171,7 @@ function setWeather(weather) {
   state.weather = weather;
   sendEnvironmentCommand({ cmd: 'weather', value: weather });
 }
-function sendTime() { sendEnvironmentCommand({ cmd: 'time', hour: state.minutes / 60 }); }
+function sendTime() { send('scene.setTime', { minutes: state.minutes, hours: state.minutes / 60 }); }
 function action(method) {
   if (props.panel === 'toolbar' && ['ui.gallery','ui.favorites','ui.apartments'].includes(method)) {
     if (method === 'ui.apartments') { state.view = 'apartments'; send(method, { mode: 'facade', filters: apartments.snapshot().filters }); }

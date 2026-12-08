@@ -142,7 +142,7 @@ const path = require('node:path');
     await page.locator('[data-weather="snow"]').click();
     await page.locator('[data-season="autumn"]').click();
     await page.locator('#time').fill('720');
-    assert.equal(await page.evaluate(() => testCommands.length), previousCount);
+    assert.deepEqual(await page.evaluate(count => testCommands.slice(count).map(({method,params}) => ({method,params})), previousCount), [{method:'scene.setTime', params:{minutes:720, hours:12}}]);
     await page.locator('#visibility').click();
     assert.equal(await page.evaluate(() => IdelWidget.getState().hidden), true);
     await page.locator('#visibility').click();
