@@ -529,9 +529,11 @@ defineExpose({setState, applyApartmentState, publishApartmentState, selectPresen
         <ApartmentFilters :state="apartmentState" @filter="setLeftFilters" @property-type="apartments.setPropertyType" @mode="setLeftMode" @retry="retryApartments" @search="openNumberSearch" />
         <ApartmentFloors v-if="apartmentState.filters.section && !floorSelectorHidden" :state="apartmentState" @filter="setLeftFilters" @floor="setLeftFloor" @collapse="closeFloorSelector" />
       </div>
-      <div v-if="owns('description') && panel === 'full' && state.view !== 'apartments' && (!profile ? (selectedProjectTarget.description?.length || (isInteriorChapter && interiorTarget)) : (suppliedDescription.description.length || (isInteriorChapter && interiorTarget)))" class="description-with-view">
+      <div v-if="owns('description') && panel === 'full' && state.view !== 'apartments' && (!profile ? selectedProjectTarget.description?.length : suppliedDescription.description.length)" class="description-with-view">
         <ProjectDescription :target="group === 'left' ? descriptionTarget : selectedProjectTarget" :loading="presentationContent[state.view]?.loading" :error="presentationContent[state.view]?.error" @retry="loadPresentationContent(state.view)" />
+        <!-- Временно скрыт выбор вида холлов; для восстановления раскомментировать селектор.
         <VerticalSelector v-if="isInteriorChapter && interiorTarget && !interiorSelectorHidden" class="interior-view-selector" title="Вид" :items="interiorViewOptions" :selected="interiorViewIndex" @select="selectInteriorView" @close="interiorSelectorHidden = true" />
+        -->
       </div>
     </section>
     <div v-if="!profile && panel === 'full'" class="full-right-stack">

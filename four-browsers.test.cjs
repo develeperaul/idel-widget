@@ -163,16 +163,8 @@ const profiles={fourLeft:[426,900],fourNavigation:[910,180],fourFullscreen:[1920
   view: 'COM', target: 'lobby-fixture', title: 'Холл', description: ['Описание холла'], visible: true, interior: true,
  }};
  await left.evaluate(packet => IdelWidget.handleMessage(packet), interior);
- const views = left.locator('.interior-view-selector');
- await views.getByRole('button', { name: 'Вид 3', exact: true }).click();
- assert.deepEqual(await left.evaluate(() => commands.findLast(command => command.method === 'scene.requestInteriorView')?.params),
-  { target: 'lobby-fixture', viewIndex: 3 });
- assert.equal(await views.locator('small').count(), 0);
- await views.locator('.vertical-selector-collapse button').click();
- await views.waitFor({ state: 'detached' });
+ assert.equal(await left.locator('.interior-view-selector').count(), 0, 'interior view selector is temporarily hidden');
  assert.equal(await left.locator('.project-description').isVisible(), true);
- await left.evaluate(packet => IdelWidget.handleMessage(packet), interior);
- await views.waitFor();
  const fullUi = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
  fullUi.on('pageerror', error => errors.push('full:' + error.message));
  await fullUi.addInitScript(() => { window.IdelConfig = { realSession: false }; });
@@ -193,14 +185,8 @@ const profiles={fourLeft:[426,900],fourNavigation:[910,180],fourFullscreen:[1920
  await fullUi.locator('#start').click();
  await fullUi.locator('#guest').click();
  assert.equal(await fullUi.evaluate(() => IdelWidget.selectObject({ chapter: 'COM', target: 'lobby-fixture' })), true);
- const fullViews = fullUi.locator('.interior-view-selector');
- await fullViews.getByRole('button', { name: 'Вид 1', exact: true }).click();
- await fullViews.locator('.vertical-selector-collapse button').click();
- await fullViews.waitFor({ state: 'detached' });
- await fullUi.locator('[data-chapter-target=lobby-fixture]').click();
- await fullViews.waitFor();
- await fullUi.mouse.move(0, 0);
- await fullViews.screenshot({ path: path.join(visualOutput, 'verified-interior-selector.png'), omitBackground: true });
+ assert.equal(await fullUi.locator('.interior-view-selector').count(), 0, 'interior view selector is hidden in the full UI');
+ assert.equal(await fullUi.locator('.project-description').isVisible(), true);
  await fullUi.evaluate(() => IdelWidget.setState({ view: 'apartments', apartments: { mode: 'floors', filters: { section: 151 } } }));
  await fullUi.locator('.apt-floor-nav .vertical-selector-option').first().waitFor();
  const fullFilters = await fullUi.locator('.apartment-filters').boundingBox();
