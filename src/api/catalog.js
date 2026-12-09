@@ -69,6 +69,19 @@ export async function loadProperties(filters, signal, request = catalogRequest, 
   }
 }
 
+export async function loadFacadeCatalog(signal, request = catalogRequest) {
+  const result = [];
+  for (let page = 1; ; page++) {
+    const query = new URLSearchParams({ type: 'apartment', limit: '100', page: String(page) });
+    for (const status of ['available', 'reserved', 'sold']) query.append('status[]', status);
+    const data = await request(`properties?${query}`, { signal });
+    if (!Array.isArray(data.items) || !data.meta || typeof data.meta.hasNext !== 'boolean') throw new Error('Неверный ответ каталога');
+    result.push(...data.items);
+    if (!data.meta.hasNext) return result;
+    if (!data.items.length || page >= data.meta.totalPages) throw new Error('Неверная пагинация каталога');
+  }
+}
+
 export const numberText = value => typeof value === 'number' && Number.isFinite(value) ? new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 }).format(value) : '—';
 export const priceText = value => typeof value === 'number' ? `${numberText(value)} ₽` : 'Цена уточняется';
 export const apartmentTitle = item => `${item.apartment?.isStudio || item.apartment?.rooms === 0 ? 'Студия' : item.apartment?.rooms ? `${item.apartment.rooms}-комнатная` : 'Квартира'}, ${numberText(item.area)} м²`;

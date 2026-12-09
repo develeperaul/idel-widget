@@ -1,15 +1,53 @@
 import { reactive, ref, onUnmounted } from 'vue';
-import { send } from '../bridge.js';
-import { apiBase, catalogRequest, emptyApartmentFilters, emptyPropertyFilters, loadProperties, mediaUrl } from '../api/catalog.js';
+import { send, sendEnvironmentCommand } from '../bridge.js';
+import { apiBase, catalogRequest, emptyApartmentFilters, emptyPropertyFilters, loadFacadeCatalog, loadProperties, mediaUrl } from '../api/catalog.js';
 
 const copy = value => JSON.parse(JSON.stringify(value));
 const validId = value => Number.isSafeInteger(value) && value > 0 && value <= 4294967295;
 
-export function useApartments() {
+export function useApartments({ facadeOwner = false } = {}) {
   const state = reactive({ active: false, propertyType: 'apartment', mode: 'facade', floorView: null, filters: emptyApartmentFilters(), items: [], metadata: null, loading: false, error: '', selectedId: null, selected: null, selectionLoading: false, selectionError: '', detailsOpen: false, screenshot: null, screenshots: [], capturePending: false, captureError: '', screenshotDeleteBusyId: null, screenshotDeleteError: '', favorites: [], favoriteItems: [], favoriteError: '', favoriteBusy: false, materialsStatus: null, revision: 0 });
   const hasSession = ref(false);
   let sessionToken = '', profileSession = false, materialsController, listController, metadataController, detailController, captureTimer, captureSequence = 0, pendingCapture = null, readyRevision = null, resultsRevision = null, notifyResults = false;
   let metadataPromise = null;
+  let facadeController, facadeGeneration = 0, facadeCatalogPromise = null;
+
+  function startFacade() {
+    facadeController?.abort();
+    facadeController = new AbortController();
+    const generation = ++facadeGeneration;
+    facadeCatalogPromise = loadFacadeCatalog(facadeController.signal).then(items => {
+      if (generation !== facadeGeneration || !state.active || state.propertyType !== 'apartment') return null;
+      const entries = items.filter(item => typeof item.sceneObjectKey === 'string' && item.sceneObjectKey.trim() && (item.apartment?.isStudio === true || Number.isInteger(item.apartment?.rooms)))
+        .map(item => ({ flatId: item.sceneObjectKey, rooms: item.apartment.isStudio ? 0 : item.apartment.rooms, status: item.status, ...(typeof item.area === 'number' ? { area: item.area } : {}) }));
+      sendEnvironmentCommand({ cmd: 'clearFlatInfo' });
+      sendEnvironmentCommand({ cmd: 'flatInfoBatch', items: entries });
+      sendEnvironmentCommand({ cmd: 'flatInfoComplete' });
+      if (entries.length !== items.length) console.warn('YesConnector: квартиры без ключа сцены или комнатности не переданы:', items.length - entries.length);
+      return items;
+    }).catch(error => { if (error.name !== 'AbortError') console.warn('YesConnector: не удалось загрузить каталог фасада', error); return null; });
+    sendEnvironmentCommand({ cmd: 'pickActive', on: true });
+    sendEnvironmentCommand({ cmd: 'pick', view: 'facade' });
+  }
+  async function publishFacade(items, revision) {
+    const catalog = await facadeCatalogPromise;
+    if (!catalog || revision !== state.revision || !state.active || state.propertyType !== 'apartment') return;
+    const keys = items.map(item => item.sceneObjectKey).filter(key => typeof key === 'string' && key.trim());
+    sendEnvironmentCommand({ cmd: 'flatFilter', ids: keys });
+    const counts = new Map();
+    const sectionKey = item => {
+      const match = /^.+_K(\d+)_L-?\d+_S(\d+)_F\d+$/i.exec(item.sceneObjectKey || '');
+      return match && Number(match[1]) > 0 && Number(match[2]) > 0 ? `${Number(match[1])}:${Number(match[2])}` : null;
+    };
+    for (const item of catalog) { const key = sectionKey(item); if (key) counts.set(key, 0); }
+    for (const option of state.metadata?.options?.section || []) {
+      const match = /^.+_K(\d+)_S(\d+)$/i.exec((option.facadeViewpointId || '').trim());
+      if (match) { const key = `${Number(match[1])}:${Number(match[2])}`; if (!counts.has(key)) counts.set(key, 0); }
+    }
+    for (const item of items) { const key = sectionKey(item); if (key && counts.has(key)) counts.set(key, counts.get(key) + 1); }
+    if (counts.size) sendEnvironmentCommand({ cmd: 'sectionCounts', items: [...counts].map(([key, count]) => { const [corpus, section] = key.split(':').map(Number); return { corpus, section, count }; }) });
+    if (keys.length !== items.length) console.warn('YesConnector: результаты без ключа сцены не переданы:', items.length - keys.length);
+  }
 
   let screenshotDeleteController;
   const removedScreenshotIds = new Set();
@@ -30,7 +68,7 @@ export function useApartments() {
   }));
   function highlightIfReady() {
     if (state.active && state.propertyType === 'apartment' && notifyResults && readyRevision === state.revision && resultsRevision === state.revision) {
-      send('scene.apartments.highlight', { revision: state.revision, items: sceneItems(), selectedId: state.selectedId });
+      if (!facadeOwner) send('scene.apartments.highlight', { revision: state.revision, items: sceneItems(), selectedId: state.selectedId });
       notifyResults = false;
     }
   }
@@ -77,7 +115,8 @@ export function useApartments() {
         if (!available.includes(state.floorView)) state.floorView = available[0] ?? null;
       }
       if (state.selectedId && !items.some(item => item.id === state.selectedId)) clearSelection(notify);
-      if (notify && state.propertyType === 'apartment') send('scene.apartments.results', { revision, items: sceneItems() });
+      if (notify && !facadeOwner && state.propertyType === 'apartment') send('scene.apartments.results', { revision, items: sceneItems() });
+      if (facadeOwner && state.propertyType === 'apartment' && facadeCatalogPromise) void publishFacade(state.items.slice(), revision);
       if (notify && state.mode === 'floors' && state.floorView !== null) announceFloor();
       highlightIfReady();
     } catch (error) {
@@ -87,6 +126,7 @@ export function useApartments() {
   async function open(notify = true) {
     if (state.active) return;
     state.active = true; state.propertyType = 'apartment'; state.mode = 'facade'; state.floorView = null; state.filters = emptyApartmentFilters(); clearSelection();
+    if (facadeOwner) startFacade();
     if (notify) send('ui.apartments', { mode: 'facade', filters: copy(state.filters) });
     state.metadata = null;
     const metadata = loadMetadata().catch(error => { if (error.name !== 'AbortError' && state.active) state.error = 'Не удалось загрузить фильтры. Попробуйте ещё раз.'; });
@@ -95,6 +135,7 @@ export function useApartments() {
   function close(notify = true) {
     if (!state.active) return;
     state.active = false; state.revision++; listController?.abort(); metadataController?.abort(); clearSelection(); state.loading = false;
+    if (facadeOwner) { ++facadeGeneration; facadeController?.abort(); facadeCatalogPromise = null; sendEnvironmentCommand({ cmd: 'pickActive', on: false }); sendEnvironmentCommand({ cmd: 'clearFlatFilter' }); sendEnvironmentCommand({ cmd: 'clearSectionCounts' }); }
     if (notify) send('ui.apartments.close');
   }
   async function setPropertyType(type, notify = true, { keepList = false } = {}) {
@@ -102,6 +143,10 @@ export function useApartments() {
     listController?.abort(); metadataController?.abort(); state.revision++;
     clearSelection(notify && state.propertyType === 'apartment');
     state.propertyType = type; state.filters = emptyPropertyFilters(type); state.metadata = null; state.floorView = null;
+    if (facadeOwner) {
+      if (type === 'apartment') startFacade();
+      else { ++facadeGeneration; facadeController?.abort(); facadeCatalogPromise = null; sendEnvironmentCommand({ cmd: 'pickActive', on: false }); sendEnvironmentCommand({ cmd: 'clearFlatFilter' }); sendEnvironmentCommand({ cmd: 'clearSectionCounts' }); }
+    }
     state.mode = type === 'apartment' && !keepList ? 'facade' : 'list';
     if (notify) { send('ui.catalog.type', { type, mode: state.mode }); send('scene.apartments.mode', { mode: state.mode }); }
     const metadata = loadMetadata().catch(error => { if (error.name !== 'AbortError' && state.active) state.error = 'Не удалось загрузить фильтры. Попробуйте ещё раз.'; });

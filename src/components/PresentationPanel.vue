@@ -29,7 +29,7 @@ const owns = area => !profile || profile.areas.includes(area);
 let applyingGroupState = false;
 let groupStateQueue = Promise.resolve();
 const root = ref(null);
-const apartments = useApartments();
+const apartments = useApartments({ facadeOwner: props.browserPanel === 'fourLeft' || (!profile && ['full', 'environment'].includes(props.panel)) });
 const apartmentState = apartments.state, hasApartmentSession = apartments.hasSession;
 const sceneParts = computed(() => {
   if (profile) return props.group === 'navigation' ? ['sections'] : ['list'];
