@@ -69,6 +69,7 @@ const http = require('node:http');
     assert.ok((await isolated.locator('.logo .developer-logo').getAttribute('src')).endsWith('/upload/developer-2.png'));
     await isolated.close();
     const gallery = await browser.newPage();
+    await gallery.addInitScript(() => { window.IdelConfig = { galleryApi: false }; });
     const galleryCalls = [];
     await gallery.route('**/api/**', async route => {
       const url = new URL(route.request().url());

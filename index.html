@@ -9,6 +9,7 @@
     if (omega) document.title = "Альфа Омега";
     window.IdelConfig = {
       ...(omega ? { apiBaseUrl: "https://aa.yes-project.ru/api", complexSelectionEnabled: true, scopeRequestsByComplex: false, facadeYesConnector: false } : {}),
+      ...(!omega ? { galleryApi: true, galleryComplexId: 1947 } : {}),
       realSession: true,
       allowHttpSession: false,
       ...window.IdelConfig,
