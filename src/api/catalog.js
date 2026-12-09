@@ -8,6 +8,11 @@ export function setActiveComplexId(id) {
 }
 export function getActiveComplexId() { return activeComplexId; }
 function scopedPath(path) {
+  if (window.IdelConfig?.scopeRequestsByComplex === false) {
+    const url = new URL(path, 'https://idel.invalid/');
+    url.searchParams.delete('residentialComplex');
+    return url.pathname.slice(1) + (url.search ? url.search : '');
+  }
   if (!activeComplexId) return path;
   const url = new URL(path, 'https://idel.invalid/');
   const supported = new Set(['/presentation/chapters', '/presentation/objects', '/presentation/gallery', '/sections', '/properties', '/properties/filters']);
@@ -17,9 +22,6 @@ function scopedPath(path) {
 }
 
 export async function catalogRequest(path, { signal, token, method = 'GET', body, expectedStatus } = {}) {
-  if (activeComplexId && /^(?:properties(?:\/|\?|$)|sections(?:\?|$))/.test(path)) {
-    throw new Error('Каталог ещё не связан с выбранным жилым комплексом.');
-  }
   return throughDataGateway(scopedPath(path), { signal, token, method, body, expectedStatus }, catalogRequestDirect);
 }
 

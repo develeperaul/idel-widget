@@ -639,3 +639,30 @@ URL и создания дополнительного браузера. Нат�
 ## 07.12.2026 — локальная сборка для Unreal
 
 Подготовлен `idel-widget-2026-12-07-full.zip` (SHA-256 `640826319c8d5af5ad30a6e911b01cea554246da71f784cef0185a7abf0c67f4`) с `index.html`, CSS, `build/` и `assets/`; API по умолчанию `https://idel.yes-project.ru/api`. Сборка и проверки `npm test`, `node panels.test.cjs`, `node complex-local.test.cjs` прошли. Архив проверен на целостность и соответствие `build/app.js` текущей сборке; установка в Unreal, Play и packaged build не проверены.
+
+Подготовлен `omega-widget-2026-12-07-full.zip` (SHA-256 `2e28a141048496d8bdb38a095334249f5aeeb811b9b1b67f99cf29bd165d61db`) с `index.html`, CSS, `build/` и `assets/`; API по умолчанию `https://aa.yes-project.ru/api`. Сборка и проверки `npm test`, `node panels.test.cjs`, `node complex-local.test.cjs` прошли. Архив проверен на целостность и соответствие `build/app.js` текущей сборке; установка в Unreal, Play и packaged build не проверены.
+
+## 07.12.2026 — архив Омеги с документацией
+
+Подготовлен `omega-widget-2026-12-07-full-with-docs.zip`: runtime-файлы, ресурсы и семь Markdown-файлов для восстановления в Perforce. Сборка, `npm test`, `node panels.test.cjs` и `node complex-local.test.cjs` прошли; архив и адрес API проверяются отдельно. Установка в Unreal, Play и packaged build не проверены.
+
+07.12.2026: подготовлен архив `omega-widget-2026-12-07-current-full-with-docs.zip` для Омеги. Сборка, npm test, panels.test.cjs и complex-local.test.cjs прошли локально. Unreal Play и packaged build для этой сборки не проверены.
+
+07.12.2026: сборка Омеги использует справочник ЖК и для локального просмотра, и для панелей Unreal. Для отдельных Web Browser требуется мост `data.request/data.response`; выбранный ЖК передаётся по этому мосту, подробности и проверка — в PANELS.md, раздел «Омега: выбранный ЖК и логотипы в Unreal». Play и packaged build не проверены.
+
+07.12.2026: `omega-widget-2026-12-07-welcome-logo.zip`: стартовый экран Омеги получает логотип застройщика из справочника API; запасной логотип Иделя при загрузке и ошибке не подставляется. Запрос BrowserSession не ожидает последовательную загрузку других ресурсов. Проверены сборка, браузерные тесты, задержанный ответ и загрузка реального изображения из API Омеги в Chrome с file://; Unreal Play и packaged build не проверены. Если список пуст, застройщиков несколько с разными логотипами или API недоступен, карточка остаётся пустой.
+
+
+07.12.2026: по просьбе пользователя отменены изменения последней итерации с ожиданием выбора ЖК и принудительной подстановкой residentialComplex через кэш. Исходники и build возвращены к состоянию архива omega-widget-2026-12-07-welcome-logo.zip; index.html, build/app.js и build/idel-widget.css совпадают с архивом побайтно. Архив omega-widget-2026-12-07-complex-requests.zip отменён для дальнейшего использования. Unreal-проект и Play при откате не проверялись. Сборка, npm test, panels.test.cjs, complex-local.test.cjs и complex-unreal.test.cjs прошли.
+07.12.2026: сборка Омеги `omega-widget-2026-12-07-panel-complex-id.zip` передаёт ID выбранного ЖК в запросах презентации отдельных панелей. Условия обмена и результаты проверки описаны в DATA_CACHE.md; работа в Unreal Play не проверена.
+
+
+## 08.12.2026 — Омега для Unreal: локации
+
+Сборка содержит цветные активные и белые неактивные кнопки категорий. Список категорий при входе в LOC пуст. Видимость маркеров, цвет и подписи зависят от Blueprint Unreal и отдельно требуют подключения и проверки в Play; см. [PANELS.md](PANELS.md#08122026--омега-категории-локации-и-маркеры).
+
+## 09.12.2026 — единые исходники «Идель» и «Омега»
+
+Общий frontend использует профиль «Идель» по умолчанию. Для «Омеги» укажите `project=omega` в URL каждого Web Browser, например `index.html?mode=unreal&panel=fourNavigation&project=omega`. Профиль выбирает API `https://aa.yes-project.ru/api`, включает выбор ЖК, сохраняет `scopeRequestsByComplex=false` и прежний маршрут фасада (`facadeYesConnector=false`). В «Иделе» остаётся прежний маршрут YesConnector для фасада. Параметры `window.IdelConfig`, заданные до встроенного скрипта, имеют приоритет над профилем.
+
+Веб-браузеры Unreal имеют независимые URL: переключение профиля только в одном из них не переключит остальные. Установку этого объединённого варианта, профильные URL, передачу событий, интеграцию YesConnector и работу обоих проектов в Play и packaged build требуется проверить. Встроенный режим галереи по умолчанию использует локальные демонстрационные изображения; API-галерея включается через `galleryApi=true` и требует отдельной проверки параметра ЖК и данных на сервере.

@@ -3,9 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Идель. Квартал на Сенной</title>
+  <title>Идель</title>
   <script>
+    const omega = new URLSearchParams(location.search).get("project") === "omega";
+    if (omega) document.title = "Альфа Омега";
     window.IdelConfig = {
+      ...(omega ? { apiBaseUrl: "https://aa.yes-project.ru/api", complexSelectionEnabled: true, scopeRequestsByComplex: false, facadeYesConnector: false } : {}),
       realSession: true,
       allowHttpSession: false,
       ...window.IdelConfig,

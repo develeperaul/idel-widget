@@ -11,7 +11,7 @@ import SessionForm from './components/SessionForm.vue';
 import PresentationPanel from './components/PresentationPanel.vue';
 import ApartmentIsolatedPanel from './components/ApartmentIsolatedPanel.vue';
 import { send } from './bridge.js';
-import { apiBase, setActiveComplexId } from './api/catalog.js';
+import { apiBase, catalogRequestDirect, setActiveComplexId } from './api/catalog.js';
 import { saveSessionArchive, listSessionArchives, getSessionArchive, deleteSessionArchive } from './api/localArchive.js';
 import { createBrowserDataRuntime } from './api/browserDataRuntime.js';
 import { createScenePointSelector } from './api/scenePointSelection.js';
@@ -44,7 +44,18 @@ let complexRequest = null;
 let complexLoaded = false;
 let startPending = false;
 const selectedComplexId = ref(complexesPreview && demoComplexes.some(complex => complex.id === query.get('selectedComplexId')) ? query.get('selectedComplexId') : '');
-const selectedComplex = computed(() => complexes.value.find(complex => complex.id === selectedComplexId.value) || (selectedComplexId.value ? { name: '', logo: null, developerLogo: null } : null));
+const selectedComplex = computed(() => complexes.value.find(complex => complex.id === selectedComplexId.value) || ((selectedComplexId.value || realComplexSelection) ? { name: '', logo: null, developerLogo: null } : null));
+let complexSyncTimer = null;
+let complexSyncStopped = false;
+async function syncSelectedComplex() {
+  try {
+    const state = await dataRuntime.api.readSelectedComplex();
+    if (complexSyncStopped) return;
+    const id = typeof state?.selectedComplexId === 'string' && /^[1-9]\d*$/.test(state.selectedComplexId) ? state.selectedComplexId : '';
+    if (id !== selectedComplexId.value) { selectedComplexId.value = id; setActiveComplexId(id); if (id) await refreshComplexes(false, true); }
+  } catch {}
+  if (!complexSyncStopped) complexSyncTimer = setTimeout(syncSelectedComplex, 2000);
+}
 const welcomeLogo = computed(() => {
   if (!realComplexSelection || !complexes.value.length) return '';
   const logo = complexes.value[0].developerLogo;
@@ -104,6 +115,9 @@ async function prepareSaved() {
 function setWidgetState(value) {
   if (typeof value?.selectedComplexId === 'string') {
     selectedComplexId.value = value.selectedComplexId;
+    dataRuntime.api.setSelectedComplexId?.(value.selectedComplexId);
+    if (/^(?:[1-9]\d*)?$/.test(value.selectedComplexId)) setActiveComplexId(value.selectedComplexId);
+    if (sessionOwner && value.selectedComplexId) publishPointLabels?.();
     if (value.selectedComplexId && !complexesPreview) refreshComplexes(false, true);
   }
   if (group?.role === 'fullscreen') {
@@ -127,7 +141,7 @@ function refreshComplexes(force = false, forPanel = false) {
   if (complexLoaded && !force) return Promise.resolve(complexes.value);
   complexLoading.value = true; complexError.value = '';
   complexRequest = (async () => {
-    try { complexes.value = await loadComplexes(); complexLoaded = true; return complexes.value; }
+    try { complexes.value = await loadComplexes(sessionOwner ? { request: catalogRequestDirect } : {}); complexLoaded = true; return complexes.value; }
     catch { complexes.value = []; complexLoaded = false; complexError.value = 'Не удалось загрузить жилые комплексы.'; return null; }
     finally { complexLoading.value = false; complexRequest = null; }
   })();
@@ -137,25 +151,26 @@ async function start() {
   if (startPending) return;
   startPending = true;
   try {
-    if (localComplexPreview) {
+    if (realComplexSelection) {
       const items = await refreshComplexes();
       if (items?.length === 1) await selectComplex(items[0]);
       else { previousComplexScreen = 'welcome'; screen.value = 'complexes'; }
-    } else if (realComplexSelection) openComplexSelection();
-    else screen.value = 'session';
+    } else screen.value = 'session';
     await nextTick(); if (screen.value === 'session') form.value.focus();
   } finally { startPending = false; }
 }
 async function retryComplexes() {
   const items = await refreshComplexes(true);
-  if (localComplexPreview && items?.length === 1) await selectComplex(items[0]);
+  if (realComplexSelection && items?.length === 1) await selectComplex(items[0]);
 }
 function openComplexSelection() { if (!sessionOwner && panel !== 'full') return false; if (screen.value !== 'complexes') previousComplexScreen = screen.value; screen.value = 'complexes'; if (realComplexSelection && !complexes.value.length && !complexLoading.value) refreshComplexes(); return true; }
 function closeComplexSelection() { screen.value = previousComplexScreen; send('ui.complex.close', {}); }
 async function selectComplex(complex) {
   selectedComplexId.value = complex.id;
-  if (localComplexPreview) {
+  dataRuntime.api.setSelectedComplexId?.(complex.id);
+  if (realComplexSelection) {
     setActiveComplexId(complex.id);
+    if (sessionOwner) publishPointLabels?.();
     screen.value = 'session';
     await nextTick();
     window.IdelApartments = presentation.value.apartmentApi;
@@ -173,6 +188,9 @@ async function reset({ save = true } = {}) {
   if (session.value) send('session.ended', { savedLocally: !!archiveId, archiveId });
   session.value = null;
   clientPhone.value = null;
+  selectedComplexId.value = '';
+  dataRuntime.api.setSelectedComplexId?.('');
+  setActiveComplexId('');
   screen.value = isolated ? 'presentation' : 'welcome';
   form.value.reset();
   presentation.value.setState({ hidden: false, view: 'home', categories: [], chapterTargets: {} });
@@ -224,6 +242,7 @@ onMounted(() => {
   send('ui.ready', { version: 1, panel });
   const startup = dataRuntime.start();
   if (localComplexPreview || (sessionOwner && realComplexSelection)) refreshComplexes();
+  if (realComplexSelection && dataRuntime.api.role === 'consumer') syncSelectedComplex();
   if (publishPointLabels) {
     Promise.resolve(startup).then(() => {
       if (!disposed) return publishPointLabels();
@@ -287,7 +306,7 @@ async function handleFourMessage(raw) {
   if (message.method === 'session.ended' && !sessionOwner) { presentation.value.apartmentApi.resetMaterials(); const result=setWidgetState({ view: 'home', hidden: false, categories: [], chapterTargets: {} }); if(group.role==='navigation') presentation.value.openNavigation(); return result; }
   return false;
 }
-onUnmounted(() => { disposed = true; panelRuntime?.dispose(); if (group) delete window.IdelPanel; layout.dispose(); delete window.IdelLayout; window.removeEventListener('idel-cache-status',onCacheStatus); dataRuntime.dispose(); delete window.IdelData; if (window.IdelSelectScenePoint === selectScenePoint) delete window.IdelSelectScenePoint; if (window.IdelPublishPointLabels === publishPointLabels) delete window.IdelPublishPointLabels; savedGeneration++; cancelAnimationFrame(savedFrame); window.removeEventListener('resize', onSavedResize); delete document.documentElement.dataset.savedPreparing; delete window.IdelWidget; delete window.IdelSession; delete window.IdelApartments; delete document.body.dataset.panel; delete document.body.dataset.fourRole; });
+onUnmounted(() => { complexSyncStopped = true; clearTimeout(complexSyncTimer); disposed = true; panelRuntime?.dispose(); if (group) delete window.IdelPanel; layout.dispose(); delete window.IdelLayout; window.removeEventListener('idel-cache-status',onCacheStatus); dataRuntime.dispose(); delete window.IdelData; if (window.IdelSelectScenePoint === selectScenePoint) delete window.IdelSelectScenePoint; if (window.IdelPublishPointLabels === publishPointLabels) delete window.IdelPublishPointLabels; savedGeneration++; cancelAnimationFrame(savedFrame); window.removeEventListener('resize', onSavedResize); delete document.documentElement.dataset.savedPreparing; delete window.IdelWidget; delete window.IdelSession; delete window.IdelApartments; delete document.body.dataset.panel; delete document.body.dataset.fourRole; });
 </script>
 
 <template>
@@ -296,10 +315,10 @@ onUnmounted(() => { disposed = true; panelRuntime?.dispose(); if (group) delete 
   <ComplexSelection v-if="screen === 'complexes'" :complexes="complexes" :selected-id="selectedComplexId" :loading="complexLoading" :error="complexError" @select="selectComplex" @close="closeComplexSelection" @retry="retryComplexes" />
   <OfflineDialog v-if="connectivityUnavailable" server-unavailable @close="dismissConnectivity" />
   <GalleryViewer v-if="galleryViewer" :items="galleryViewer.items" :initial-index="galleryViewer.index" @close="galleryViewer = null; send('ui.gallery.viewer.close', {})" />
-  <WelcomeScreen ref="welcome" :logo="welcomeLogo" :hidden="screen !== 'welcome'" @start="start" />
+  <WelcomeScreen ref="welcome" :logo="welcomeLogo" :allow-fallback="!realComplexSelection" :hidden="screen !== 'welcome'" @start="start" />
   <SessionForm ref="form" :hidden="screen !== 'session'" @close="reset" @enter="finish" />
   <ApartmentIsolatedPanel v-if="apartmentPanel" ref="presentation" :panel="panel" />
-  <PresentationPanel v-else :key="localComplexPreview ? selectedComplexId : 'default'" ref="presentation" :complex="selectedComplex" :panel="group?.panel || panel" :group="group?.role || ''" :browser-panel="panel" :initial-view="previewView || ''" :preview="!group && query.get('mode') !== 'unreal'" :end-session="reset" :hidden="screen !== 'presentation'" />
+  <PresentationPanel v-else :selected-complex-id="selectedComplexId" :key="localComplexPreview ? selectedComplexId : 'default'" ref="presentation" :complex="selectedComplex" :panel="group?.panel || panel" :group="group?.role || ''" :browser-panel="panel" :initial-view="previewView || ''" :preview="!group && query.get('mode') !== 'unreal'" :end-session="reset" :hidden="screen !== 'presentation'" />
   <aside v-if="sessionOwner && cacheStatus?.started && cacheHasErrors && (group ? ['welcome','session'].includes(screen) : screen!=='complete')" class="data-cache-status glass" role="status" aria-live="polite">
     <template v-if="cacheHasErrors"><span>Часть данных недоступна.</span><button type="button" @click="dataRuntime.api.retry()">Повторить загрузку</button></template>
   </aside>

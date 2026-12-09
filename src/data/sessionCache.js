@@ -98,7 +98,7 @@ export function createSessionCache({ fetchResource, onStatus = () => {}, timeout
     }
     const detail=/^properties\/(apartment|parking|storage)\/([1-9]\d*)$/.exec(name);
     if (detail) {
-      const item=(await catalogue(detail[1])).items.find(x=>x.id===Number(detail[2]));
+      const item=(await catalogue(detail[1],params.get('residentialComplex')||'')).items.find(x=>x.id===Number(detail[2]));
       if (!item) throw new Error('Объект отсутствует в каталоге.');
       return {item:copy(item)};
     }
@@ -114,16 +114,18 @@ export function createSessionCache({ fetchResource, onStatus = () => {}, timeout
     }
     return readRaw(path);
   }
-  async function start({galleryPath}={}) {
+  async function start({galleryPath,complexId=''}={}) {
     if (started) return Promise.resolve(status());
     started=true;
-    const baseJobs=[readRaw('managers'),readRaw('presentation/chapters'),readRaw('sections')];
-    for(const type of types) baseJobs.push(readRaw(`properties/filters?type=${type}&${statusQuery()}`),catalogue(type));
+    const suffix=complexId ? `?residentialComplex=${encodeURIComponent(complexId)}` : '';
+    const scoped=complexId ? `&residentialComplex=${encodeURIComponent(complexId)}` : '';
+    const baseJobs=[readRaw('managers'),readRaw(`presentation/chapters${suffix}`),readRaw(`sections${suffix}`)];
+    for(const type of types) baseJobs.push(readRaw(`properties/filters?type=${type}&${statusQuery()}${scoped}`),catalogue(type,complexId));
     if(galleryPath) baseJobs.push(readRaw(galleryPath));
     await Promise.allSettled(baseJobs);
-    const chapters=data.get('presentation/chapters')?.items;
+    const chapters=data.get(`presentation/chapters${suffix}`)?.items;
     if(Array.isArray(chapters)) for(const item of chapters) if(typeof item?.chapter==='string'&&/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(item.chapter)) chapterIds.add(item.chapter);
-    await Promise.allSettled([...chapterIds].map(chapter=>readRaw(`presentation/objects?chapter=${encodeURIComponent(chapter)}`)));
+    await Promise.allSettled([...chapterIds].map(chapter=>readRaw(`presentation/objects?chapter=${encodeURIComponent(chapter)}${complexId ? `&residentialComplex=${encodeURIComponent(complexId)}` : ''}`)));
     return status();
   }
   async function retry() {

@@ -11,6 +11,30 @@ export function createBrowserDataRuntime(panel) {
   let stopped=false;
   if (panel === 'session' || panel === 'fourFullscreen') {
     const handling = new Set();
+    let selectedComplexId = '';
+    const useComplex = window.IdelConfig?.complexSelectionEnabled === true && window.IdelConfig?.scopeRequestsByComplex !== false;
+    const complexWaiters = new Set();
+    const isScoped = path => /^(?:presentation\/(?:chapters|objects|gallery)|sections|properties(?:\/filters|\/(?:apartment|parking|storage)\/[1-9]\d*)?)(?:\?|$)/.test(path);
+    async function waitForComplex() {
+      while (!selectedComplexId && !stopped) await new Promise(resolve => complexWaiters.add(resolve));
+      if (stopped) throw new Error('Browser закрыт.');
+      return selectedComplexId;
+    }
+    function scopePresentation(path, id) {
+      const url = new URL(path, 'https://cache.invalid/');
+      url.searchParams.set('residentialComplex', id);
+      return url.pathname.slice(1) + '?' + url.searchParams.toString();
+    }
+    async function readForPanel(path) {
+      publicResource(path);
+      if (!useComplex && isScoped(path)) {
+        const url = new URL(path, 'https://cache.invalid/');
+        url.searchParams.delete('residentialComplex');
+        path = url.pathname.slice(1) + url.search;
+      }
+      if (!useComplex || !isScoped(path)) return cache.read(path);
+      return cache.read(scopePresentation(path, await waitForComplex()));
+    }
     const cache=createSessionCache({
       timeoutMs: window.IdelConfig?.dataRequestTimeoutMs || 15000,
       fetchResource: async (path,options) => path==='managers'&&!realSessionEnabled
@@ -19,7 +43,7 @@ export function createBrowserDataRuntime(panel) {
     });
     setDataGateway((path,options)=>{
       if(options.token || (options.method&&options.method!=='GET')) return catalogRequestDirect(path,options);
-      return cache.read(path);
+      return readForPanel(path);
     });
     async function handleRequest(packet) {
       const requestId=packet?.requestId;
@@ -27,7 +51,10 @@ export function createBrowserDataRuntime(panel) {
       if(handling.has(requestId))return true;
       handling.add(requestId);
       let response;
-      try { publicResource(packet.path); response={ok:true,data:await cache.read(packet.path)}; }
+      try {
+        if (packet.path === 'widget/selected-complex') response={ok:true,data:{selectedComplexId}};
+        else { publicResource(packet.path); response={ok:true,data:await readForPanel(packet.path)}; }
+      }
       catch { response={ok:false,error:'Данные пока недоступны. Повторите загрузку в BrowserSession.'}; }
       if(stopped){handling.delete(requestId);return false}
       const text=JSON.stringify(response),size=8000,total=Math.ceil(text.length/size);
@@ -36,9 +63,9 @@ export function createBrowserDataRuntime(panel) {
       return true;
     }
     return {
-      api:{role:'owner',getStatus:cache.status,read:cache.read,retry:cache.retry,handleRequest},
-      start(){const config=window.IdelConfig||{};return cache.start(config.galleryApi?{galleryPath:`presentation/gallery?residentialComplex=${encodeURIComponent(config.galleryComplexId||148)}`}:{})},
-      dispose(){stopped=true;cache.dispose();setDataGateway(null)},
+      api:{role:'owner',getStatus:cache.status,read:readForPanel,retry:cache.retry,handleRequest, setSelectedComplexId(id){ selectedComplexId = /^[1-9]\d*$/.test(id) ? id : ''; for (const resolve of complexWaiters) resolve(); complexWaiters.clear(); }},
+      async start(){const config=window.IdelConfig||{}; const complexId=useComplex ? await waitForComplex() : ''; return cache.start({complexId, ...(config.galleryApi ? {galleryPath:useComplex ? `presentation/gallery?residentialComplex=${encodeURIComponent(complexId||config.galleryComplexId||148)}` : 'presentation/gallery'} : {})})},
+      dispose(){stopped=true;for(const resolve of complexWaiters) resolve();complexWaiters.clear();cache.dispose();setDataGateway(null)},
     };
   }
 
@@ -46,7 +73,7 @@ export function createBrowserDataRuntime(panel) {
   const instance=`${panel}-${Date.now()}-${Math.random().toString(36).slice(2,10)}`;
   function request(path,{signal,token,method='GET'}={}) {
     if(token||method!=='GET')return Promise.reject(new Error('Личные операции выполняет BrowserSession; токен нельзя передавать через общий канал.'));
-    publicResource(path);
+    if (path !== 'widget/selected-complex') publicResource(path);
     if(signal?.aborted)return Promise.reject(new DOMException('Запрос отменён.','AbortError'));
     if(stopped)return Promise.reject(new Error('Browser закрыт.'));
     return new Promise((resolve,reject)=>{
@@ -82,5 +109,5 @@ export function createBrowserDataRuntime(panel) {
     return true;
   }
   setDataGateway(request);
-  return {api:{role:'consumer',read:request,receive,getStatus:()=>({role:'consumer',pending:requests.size})},start(){},dispose(){stopped=true;for(const entry of [...requests.values()])entry.finish(new Error('Browser закрыт.'));setDataGateway(null)}};
+  return {api:{role:'consumer',read:request,readSelectedComplex:()=>request('widget/selected-complex'),receive,getStatus:()=>({role:'consumer',pending:requests.size})},start(){},dispose(){stopped=true;for(const entry of [...requests.values()])entry.finish(new Error('Browser закрыт.'));setDataGateway(null)}};
 }

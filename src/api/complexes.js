@@ -1,8 +1,8 @@
 import { catalogRequest, mediaUrl } from './catalog.js';
 
 /** Load the active directory without inventing project identifiers or media. */
-export async function loadComplexes({ signal } = {}) {
-  const data = await catalogRequest('complexes', { signal });
+export async function loadComplexes({ signal, request = catalogRequest } = {}) {
+  const data = await request('complexes', { signal });
   if (!Array.isArray(data?.items)) throw new Error('Сервер вернул некорректный список ЖК.');
   const ids = new Set();
   return data.items.map(item => {

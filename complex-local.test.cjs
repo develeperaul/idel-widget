@@ -42,7 +42,7 @@ const http = require('node:http');
       await page.waitForTimeout(500);
       assert.ok(calls.some(url => url.pathname === '/api/presentation/chapters' && url.searchParams.get('residentialComplex') === id), 'selected complex must scope presentation requests');
       assert.ok(!calls.some(url => url.searchParams.has('residentialComplex') && url.searchParams.get('residentialComplex') !== id), 'other complex must not be requested');
-      assert.ok(!calls.some(url => url.pathname.startsWith('/api/properties') && url.searchParams.has('residentialComplex')), 'unverified catalogue filtering must fail closed');
+      assert.ok(calls.filter(url => url.pathname.startsWith('/api/properties')).every(url => url.searchParams.get('residentialComplex') === id), 'catalogue requests must use the selected complex');
       await page.close();
     }
     const page = await browser.newPage();

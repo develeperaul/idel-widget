@@ -1187,3 +1187,18 @@ BrowserSession. Обработчик в Unreal не подключён. Выбо
 ## 08.12.2026 — фасад через YesConnector (локальная реализация)
 
 Источник команд: `fourLeft` / BrowserEnvironment, либо полный интерфейс и отдельная панель `environment`. При открытии подбора отправляются `pickActive {on:true}`, `pick {view:"facade"}`; отдельно загружаются все страницы квартир со статусами available, reserved, sold. После загрузки отправляются `clearFlatInfo`, `flatInfoBatch` (sceneObjectKey → flatId, rooms, status, area), `flatInfoComplete`. Квартиры без ключа сцены или комнатности пропускаются с предупреждением в консоль. После полной загрузки и получения актуального результата фильтра отправляются `flatFilter {ids}` и `sectionCounts {items:[{corpus,section,count}]}`. Номера секций берутся из sceneObjectKey и `facadeViewpointId` вида `IDL_K1_S2`, не из числового ID бэкенда; если секция не имеет распознанного ключа, её счётчик не передаётся. При выборе секции список и счётчики пересчитываются; остальные известные секции получают 0. В источнике фасада `scene.apartments.results` и `scene.apartments.highlight` не отправляются; `scene.apartments.query` и остальные события сохранены для существующих переходов и других режимов, их подписчики требуют проверки. Выход или смена типа объекта отправляет `pickActive false`, `clearFlatFilter`, `clearSectionCounts`. Без `window.ue.yes.command` команды только логируются. Ошибка загрузки каталога не отправляет `flatInfoComplete` или фильтр. Тест: `node facade-yesconnector.test.mjs`; Unreal Play и подписчики не проверены.
+
+
+07.12.2026, Омега: при выборе ЖК BrowserSession отправляет `ui.complex.select` с `{id}`; служебное состояние выбранного ID передаётся панели окружения запросом `data.request` с `path: "widget/selected-complex"` и ответом `data.response` через существующий мост. Переход на сцену Unreal по `ui.complex.select` не подтверждён.
+07.12.2026: выбранный ЖК для отдельных панелей запрашивается через существующий `data.request` с путём `widget/selected-complex`; ответ передаётся через `data.response`. Использование в Unreal требует работающего моста.
+
+07.12.2026: существующие `data.request`/`data.response` используются для запросов каталога и презентации панелей через BrowserSession с выбранным ЖК; имена и формат событий не менялись. Проверено в браузерной имитации, подключение Blueprint и Play этой сборки не подтверждено.
+
+08.12.2026: имена `data.request`/`data.response` и события камер не изменены; временно отключён фильтр `residentialComplex` для общих запросов Омеги. Play не проверен.
+
+08.12.2026 — Омега: ползунок времени снова отправляет через `IDEL:` событие `scene.setTime` с `params.minutes` (0–1439) и `params.hours` (minutes/60) при каждом input; команду YesConnector `time` больше не вызывает. Погода и сезоны остаются на YesConnector. Браузерные session и panels тесты прошли; Blueprint Омеги и Play не проверены.
+
+
+## 08.12.2026 — Омега: запрос на видимость точек LOC
+
+`scene.setInfrastructure` передаёт `categories` и `cameraCoordinates`, разделённые `|`; при входе в LOC и снятии последней категории значения пустые. `IDEL_POINT_LABEL` передаёт `pointId`, `label` и доступное оформление категории. Запрошены скрытие невыбранных точек и показ выбранных с подписью и исходным цветом; фактическое управление маркером зависит от Unreal Blueprint и пока не подтверждено в Play.

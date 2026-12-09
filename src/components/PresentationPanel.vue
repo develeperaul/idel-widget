@@ -23,13 +23,13 @@ import SavedPanel from './SavedPanel.vue';
 import SessionExitButton from './SessionExitButton.vue';
 import GalleryPanel from './GalleryPanel.vue';
 import { apartmentTitle, mediaUrl, priceText } from '../api/catalog.js';
-const props = defineProps({ complex: { type: Object, default: null }, panel: { type: String, default: 'full' }, group: { type: String, default: '' }, browserPanel: String, initialView: { type: String, default: '' }, preview: Boolean, endSession: Function });
+const props = defineProps({ selectedComplexId: { type: String, default: '' }, complex: { type: Object, default: null }, panel: { type: String, default: 'full' }, group: { type: String, default: '' }, browserPanel: String, initialView: { type: String, default: '' }, preview: Boolean, endSession: Function });
 const profile = getFourBrowserProfile(props.browserPanel);
 const owns = area => !profile || profile.areas.includes(area);
 let applyingGroupState = false;
 let groupStateQueue = Promise.resolve();
 const root = ref(null);
-const apartments = useApartments({ facadeOwner: props.browserPanel === 'fourLeft' || (!profile && ['full', 'environment'].includes(props.panel)) });
+const apartments = useApartments({ facadeOwner: window.IdelConfig?.facadeYesConnector !== false && (props.browserPanel === 'fourLeft' || (!profile && ['full', 'environment'].includes(props.panel))) });
 const apartmentState = apartments.state, hasApartmentSession = apartments.hasSession;
 const sceneParts = computed(() => {
   if (profile) return props.group === 'navigation' ? ['sections'] : ['list'];
@@ -65,7 +65,7 @@ const noticeTimers = new Map();
 let noticeSequence = 0;
 let screenshotFlight = null;
 let screenshotFlightToken = 0;
-const { content: presentationContent, load: loadPresentationContent, chapterIndex, loadChapters } = usePresentationContent(() => state.view, { loadChapterIndex: owns('navigation') && props.panel !== 'description', enabled: profile ? props.group === 'navigation' : props.panel !== 'description' });
+const { content: presentationContent, load: loadPresentationContent, chapterIndex, loadChapters } = usePresentationContent(() => state.view, { complexId: () => props.selectedComplexId, loadChapterIndex: owns('navigation') && props.panel !== 'description', enabled: profile ? props.group === 'navigation' : props.panel !== 'description' });
 const detailChapter = computed(() => {
   const chapter = chapterIndex.items.find(item => item.chapter === state.view);
   if (!chapter) return null;
@@ -496,7 +496,7 @@ defineExpose({setState, applyApartmentState, publishApartmentState, selectPresen
     <SessionExitButton v-if="panel === 'exit'" @exit="group === 'right' ? requestGroupExit() : send('ui.session.end')" />
     <ApartmentSceneControls v-if="(panel === 'full' || group === 'navigation') && state.view === 'apartments' && (!profile || ['navigation','center'].includes(group))" :parts="sceneParts" :pinned-sections="group === 'navigation'" :state="apartmentState" :preview="preview" :has-session="hasApartmentSession" @filter="apartments.setFilters" @property-type="apartments.setPropertyType($event, true, {keepList: true})" @floor="apartments.setFloor" @floor-close="closeFloorSelector" @select="apartments.select($event,true)" @details="listApartmentAction($event, 'details')" @favorite="toggleFavorite($event)" @tour="listApartmentAction($event, 'tour')" @window-view="listApartmentAction($event, 'window')" @close-list="apartments.closeList" @close="closeApartments" />
     <SavedPanel v-if="owns('saved') && (panel === 'full' || panel === 'saved') && state.view === 'saved'" :state="apartmentState" @close="closeSaved" @favorite="toggleFavorite" @remove-screenshot="removeSavedScreenshot" @retry-materials="retrySavedMaterials" @open-apartment="openSavedApartment" @open-apartments="openApartmentsFromSaved" />
-    <GalleryPanel v-if="owns('gallery') && (panel === 'full' || panel === 'gallery') && state.view === 'gallery'" :remote-viewer="group === 'center'" @open-viewer="send('ui.gallery.viewer.open', $event)" @close="closeSaved" />
+    <GalleryPanel v-if="owns('gallery') && (panel === 'full' || panel === 'gallery') && state.view === 'gallery'" :remote-viewer="group === 'center'" :selected-complex-id="selectedComplexId" @open-viewer="send('ui.gallery.viewer.open', $event)" @close="closeSaved" />
     <LocationPanel v-if="owns('navigation') && ['full','navigation'].includes(panel) && detailChapter && detailChapter.categories.length" :categories="detailChapter.categories" :selected-categories="state.categories" :chapters="chapterIndex.items" :chapter="state.view" :preview="panel === 'full' && preview"
       @toggle-category="toggleCategory" @select-chapter="selectChapter" />
     <ProjectPanel v-if="owns('navigation') && ['full','navigation'].includes(panel) && detailChapter && !detailChapter.categories.length" :chapter-data="detailChapter" :chapters="chapterIndex.items" :chapter="state.view" :target="selectedTargetId" :preview="panel === 'full' && preview"

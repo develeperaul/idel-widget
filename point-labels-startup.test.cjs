@@ -7,6 +7,7 @@ const { chromium } = require('playwright');
   const browser = await chromium.launch({ headless: true, channel: 'chrome' });
   try {
     const page = await browser.newPage();
+    await page.addInitScript(() => { window.IdelConfig = { apiBaseUrl: 'https://idel.yes-project.ru/api', complexSelectionEnabled: false }; });
     const messages = [];
     page.on('console', msg => messages.push(msg.text()));
     let release;

@@ -3,7 +3,7 @@ import { catalogRequest } from '../api/catalog.js';
 
 const validEntry = item => item && Number.isSafeInteger(item.id) && item.id > 0 && typeof item.target === 'string' && typeof item.name === 'string' && Array.isArray(item.description);
 
-export function usePresentationContent(view, { loadChapterIndex = false, enabled = true } = {}) {
+export function usePresentationContent(view, { loadChapterIndex = false, enabled = true, complexId = null } = {}) {
   const content = reactive({});
   const chapterIndex = reactive({ items: [], loaded: false, error: '' });
   let chapterRequest = null;
@@ -26,9 +26,10 @@ export function usePresentationContent(view, { loadChapterIndex = false, enabled
         chapterIndex.error = '';
       } catch (error) {
         if (!controller.signal.aborted) chapterIndex.error = 'Не удалось загрузить камеры разделов.';
-      } finally { controllers.delete('chapter-index'); chapterRequest = null; }
+      } finally { if (controllers.get('chapter-index') === controller) controllers.delete('chapter-index'); }
     })();
-    return chapterRequest;
+    const request = chapterRequest;
+    try { return await request; } finally { if (chapterRequest === request) chapterRequest = null; }
   }
 
   async function loadContent(chapter) {
@@ -69,6 +70,14 @@ export function usePresentationContent(view, { loadChapterIndex = false, enabled
     finally { if (contentRequests.get(chapter) === request) contentRequests.delete(chapter); }
   }
 
+  if (complexId) watch(complexId, (id, previous) => {
+    if (id === previous) return;
+    for (const controller of controllers.values()) controller.abort();
+    controllers.clear(); contentRequests.clear(); chapterRequest = null;
+    for (const key of Object.keys(content)) delete content[key];
+    chapterIndex.items = []; chapterIndex.loaded = false; chapterIndex.error = '';
+    if (id && loadChapterIndex) loadChapters();
+  }, { flush: 'sync' });
   if (loadChapterIndex) loadChapters();
   watch(view, chapter => { if (enabled && chapterIndex.items.some(item => item.chapter === chapter)) load(chapter); }, { immediate: true });
   watch(() => chapterIndex.items.map(item => item.chapter).join('|'), () => {
