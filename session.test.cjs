@@ -111,7 +111,7 @@ const path = require('node:path');
     assert.equal(await page.locator('#presentation').isVisible(), true);
     await page.evaluate(() => {
       window.testCommands = [];
-      window.addEventListener('idel-command', event => window.testCommands.push(event.detail));
+      window.addEventListener('idel-command', event => { if (event.detail.method !== 'ui.activity') window.testCommands.push(event.detail); });
       IdelWidget.setState({minutes: 720, season: 'summer', weather: 'rain'});
     });
     assert.equal(await page.locator('#clock').textContent(), '12:00');

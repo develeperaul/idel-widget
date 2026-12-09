@@ -77,6 +77,11 @@ const screen = ref(complexesPreview ? 'complexes' : isolated || previewView ? 'p
 let previousComplexScreen = 'welcome';
 const galleryViewer = ref(null);
 const session = ref(null);
+function prefetchSessionGallery() {
+  if (!session.value) return;
+  const id = selectedComplexId.value || (window.IdelConfig?.galleryApi === true ? String(window.IdelConfig?.galleryComplexId || '') : '');
+  if (/^[1-9]\d*$/.test(id)) dataRuntime.api.prefetchGallery?.(id).catch(() => {});
+}
 const clientPhone = ref(null);
 const presentation = ref(null);
 const form = ref(null);
@@ -116,6 +121,7 @@ function setWidgetState(value) {
   if (typeof value?.selectedComplexId === 'string') {
     selectedComplexId.value = value.selectedComplexId;
     dataRuntime.api.setSelectedComplexId?.(value.selectedComplexId);
+    prefetchSessionGallery();
     if (/^(?:[1-9]\d*)?$/.test(value.selectedComplexId)) setActiveComplexId(value.selectedComplexId);
     if (sessionOwner && value.selectedComplexId) publishPointLabels?.();
     if (value.selectedComplexId && !complexesPreview) refreshComplexes(false, true);
@@ -168,6 +174,7 @@ function closeComplexSelection() { screen.value = previousComplexScreen; send('u
 async function selectComplex(complex) {
   selectedComplexId.value = complex.id;
   dataRuntime.api.setSelectedComplexId?.(complex.id);
+  prefetchSessionGallery();
   if (realComplexSelection) {
     setActiveComplexId(complex.id);
     if (sessionOwner) publishPointLabels?.();
@@ -202,6 +209,7 @@ async function reset({ save = true } = {}) {
 async function finish(value) {
   clientPhone.value = value.phone || null;
   session.value = { mode: value.mode, mock: value.mock, manager: value.manager, client: value.client?.id ? { id: value.client.id } : null };
+  prefetchSessionGallery();
   if (value.token) presentation.value.apartmentApi.setSessionToken(value.token, { profile: value.mode === 'manager' && !!value.client?.id });
   screen.value = sessionOwner ? 'complete' : 'presentation';
   presentation.value.setState({ hidden: false });

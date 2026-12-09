@@ -2,6 +2,7 @@
 import CloseButton from './CloseButton.vue';
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import GalleryViewer from './GalleryViewer.vue';
+import GalleryImage from './GalleryImage.vue';
 import { catalogRequest, mediaUrl } from '../api/catalog.js';
 const props = defineProps({ remoteViewer: Boolean, selectedComplexId: { type: String, default: '' } });
 const emit = defineEmits(['close', 'open-viewer']);
@@ -38,10 +39,10 @@ onUnmounted(() => { generation++; document.removeEventListener('keydown', onKey)
 <template>
   <section class="gallery-panel glass" aria-label="Галерея">
     <header class="gallery-header"><div><h1>Галерея</h1><p>{{ useApi ? 'Изображения проекта' : '«Описательный текст»' }}</p></div><CloseButton label="Закрыть галерею" @click="emit('close')" /></header>
-    <p v-if="loading" role="status">Загрузка галереи…</p>
+    <div v-if="loading" class="gallery-loading" role="status" aria-label="Загрузка галереи"><span class="apt-list-loading-icon gallery-loading-spinner" aria-hidden="true"></span></div>
     <p v-else-if="error" class="apt-error" role="alert">{{ error }} <button @click="loadGallery">Повторить</button></p>
     <p v-else-if="!items.length" role="status">Изображений пока нет.</p>
-    <div class="gallery-grid"><button v-for="(item, index) in items" :key="item.id" :aria-label="`Открыть изображение ${index + 1}`" @click="open(index)"><img :src="item.image" :alt="item.title" loading="lazy"></button></div>
+    <div class="gallery-grid"><button v-for="(item, index) in items" :key="item.id" :aria-label="`Открыть изображение ${index + 1}`" @click="open(index)"><GalleryImage :src="item.image" :alt="item.title" lazy /></button></div>
   </section>
   <Teleport to="body"><GalleryViewer v-if="selected >= 0" :items="items" :initial-index="selected" @close="selected = -1" /></Teleport>
 </template>

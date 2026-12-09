@@ -19,6 +19,7 @@ const http = require('node:http');
   try {
     for (const id of ['1947', '1948']) {
       const page = await browser.newPage();
+      await page.addInitScript(() => { window.IdelConfig = { realSession: false }; });
       const calls = [];
       await page.route('**/api/**', route => {
         const url = new URL(route.request().url()); calls.push(url);
@@ -36,6 +37,12 @@ const http = require('node:http');
       await card.getByRole('button', { name: 'Выбрать ЖК' }).click();
       await page.waitForFunction(expected => window.IdelWidget.getState().selectedComplexId === expected, id);
       await page.locator('#guest').click();
+      await page.waitForFunction(expected => performance.getEntriesByType('resource').some(x => x.name.includes(`/api/presentation/gallery?residentialComplex=${expected}`)), id);
+      assert.equal(calls.filter(url => url.pathname === '/api/presentation/gallery').length, 1, 'session prefetches selected gallery before opening');
+      await page.locator('[data-action="ui.gallery"]').click();
+      await page.locator('.gallery-panel').waitFor();
+      await page.waitForTimeout(100);
+      assert.equal(calls.filter(url => url.pathname === '/api/presentation/gallery').length, 1, 'opening reuses the prefetched gallery');
       assert.equal(await page.locator('.project span').textContent(), id === '1947' ? 'Идель' : 'Второй ЖК');
       assert.ok((await page.locator('.project .complex-logo').getAttribute('src')).endsWith(id === '1947' ? '/upload/idel.png' : '/upload/second.png'));
       assert.ok((await page.locator('.logo .developer-logo').getAttribute('src')).endsWith(id === '1947' ? '/upload/developer-1.png' : '/upload/developer-2.png'));
@@ -75,7 +82,7 @@ const http = require('node:http');
     await gallery.goto(`${base}?mode=unreal&panel=gallery&data=standalone`);
     await gallery.waitForFunction(() => !!window.IdelWidget);
     await gallery.evaluate(() => window.IdelWidget.setState({selectedComplexId:'1947'}));
-    await gallery.waitForFunction(() => document.querySelector('[role=status]')?.textContent.includes('Загрузка'));
+    await gallery.locator('[role=status][aria-label="Загрузка галереи"]').waitFor();
     await gallery.evaluate(() => window.IdelWidget.setState({selectedComplexId:'1948'}));
     await gallery.waitForFunction(() => document.querySelector('.gallery-grid img')?.alt === 'ЖК 1948');
     await gallery.waitForTimeout(800);

@@ -42,6 +42,24 @@ const path = require('node:path');
     await api.locator('.gallery-grid button').click();
     assert.equal(await api.locator('.gallery-main-swiper img').getAttribute('src'),'https://gallery.example/upload/detail.jpg');
     assert.equal(await api.locator('.gallery-viewer-thumbs img').getAttribute('src'),'https://gallery.example/upload/preview.jpg');
+    const loadingPage=await browser.newPage({viewport:{width:1920,height:1080}});
+    await loadingPage.addInitScript(()=>{window.IdelConfig={apiBaseUrl:'https://loading.example/api',galleryApi:true,galleryComplexId:148};});
+    await loadingPage.route('https://loading.example/api/presentation/gallery?*',route=>route.fulfill({json:{items:[{id:1,title:'Проверка',image:'/preview.png',detailImage:'/detail.png'}]}}));
+    const pending=[];
+    await loadingPage.route('https://loading.example/*.png', route => { pending.push(route); });
+    await loadingPage.goto(url+'?data=standalone&mode=unreal&panel=gallery');
+    await loadingPage.locator('.gallery-grid [aria-label="Загрузка изображения"]').waitFor();
+    await loadingPage.locator('.gallery-grid button').click();
+    await loadingPage.locator('.gallery-main-swiper [aria-label="Загрузка изображения"]').waitFor();
+    await loadingPage.waitForFunction(()=>document.querySelector('.gallery-main-swiper img')?.src.includes('/detail.png'));
+    await new Promise(resolve=>setTimeout(resolve,200));
+    for (const route of pending.splice(0)) {
+      if (route.request().url().endsWith('/detail.png')) await route.abort();
+      else await route.fulfill({contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aXcAAAAASUVORK5CYII=','base64')});
+    }
+    await loadingPage.locator('.gallery-main-swiper .gallery-image-error').waitFor();
+    await loadingPage.waitForFunction(()=>!document.querySelector('.gallery-grid [aria-label="Загрузка изображения"]'));
+    await loadingPage.close();
     assert.deepEqual(errors,[]);
     console.log('PASS gallery: Swiper, thumbnails, controls and simulated four-browser relay');
   } finally { await browser.close(); }

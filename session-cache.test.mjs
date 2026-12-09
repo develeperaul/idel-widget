@@ -19,8 +19,8 @@ const cache=createSessionCache({timeoutMs:1000,fetchResource:async path=>{
  }finally{active--}
 }});
 await cache.start();
-assert.equal(maxActive,1,'public network operations must be sequential');
-assert.equal(calls[0],'managers');
+assert.ok(maxActive>1,'independent public network operations must run in parallel');
+assert.ok(calls.includes('managers'));
 assert.equal(cache.status().tasks.filter(t=>t.state==='error').length,1);
 assert.ok(cache.status().tasks.some(t=>t.key==='catalogue:storage'&&t.state==='ready'),'failure must not stop later tasks');
 const n=calls.length;
@@ -68,4 +68,27 @@ assert.deepEqual((await scoped.read('presentation/objects?chapter=LOC&residentia
 assert.equal(scopedCalls.length,4,'different complexes use separate cached requests');
 await assert.rejects(scoped.read('properties?type=apartment&residentialComplex=invalid'));
 scoped.dispose();
-console.log('PASS session cache: sequential queue, failure isolation, retry, complete pagination, cached filters/detail, detached copies, timeout and resource allowlist');
+let releaseOther, releaseGallery;
+const blocking=new Promise(resolve=>{releaseOther=resolve});
+const galleryBlocking=new Promise(resolve=>{releaseGallery=resolve});
+const parallelCalls=[];
+const parallel=createSessionCache({fetchResource:async path=>{
+ parallelCalls.push(path);
+ if(path==='managers') await blocking;
+ if(path.startsWith('presentation/gallery?')) await galleryBlocking;
+ return {items:[]};
+}});
+const other=parallel.read('managers');
+const galleryPath='presentation/gallery?residentialComplex=1947';
+const first=parallel.read(galleryPath), second=parallel.read(galleryPath);
+await new Promise(resolve=>setTimeout(resolve,10));
+assert.deepEqual(parallelCalls,['managers',galleryPath], 'gallery must start while another request is blocked');
+releaseOther();await other;
+const next=parallel.read('sections');await next;
+assert.ok(parallelCalls.includes('sections'),'blocked gallery must not delay the normal queue');
+releaseGallery();await Promise.all([first,second]);await parallel.read(galleryPath);
+assert.equal(parallelCalls.filter(path=>path===galleryPath).length,1,'gallery prefetch, open and repeat share one request');
+await parallel.read('presentation/gallery?residentialComplex=1948');
+assert.ok(parallelCalls.includes('presentation/gallery?residentialComplex=1948'),'different complexes use separate gallery caches');
+parallel.dispose();
+console.log('PASS session cache: parallel requests, gallery prefetch, failure isolation, pagination, cache and retry');

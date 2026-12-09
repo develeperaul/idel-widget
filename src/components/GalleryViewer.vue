@@ -1,5 +1,6 @@
 <script setup>
 import CloseButton from './CloseButton.vue';
+import GalleryImage from './GalleryImage.vue';
 import { ref, onMounted, onUnmounted } from 'vue';
 import { Swiper, SwiperSlide } from 'swiper/vue';
 import { Thumbs } from 'swiper/modules';
@@ -24,10 +25,10 @@ onUnmounted(() => document.removeEventListener('keydown', key));
       <div class="gallery-viewer-content">
         <div class="gallery-counter">{{ active + 1 }} из {{ items.length }}</div>
         <Swiper class="gallery-main-swiper" :modules="[Thumbs]" :thumbs="{ swiper: thumbs && !thumbs.destroyed ? thumbs : null }" :initial-slide="initialIndex" @swiper="main = $event" @slide-change="active = $event.activeIndex">
-          <SwiperSlide v-for="item in items" :key="item.id"><img :src="item.detailImage || item.image" :alt="item.title"></SwiperSlide>
+          <SwiperSlide v-for="item in items" :key="item.id"><GalleryImage :src="item.detailImage || item.image" :alt="item.title" /></SwiperSlide>
         </Swiper>
         <Swiper class="gallery-viewer-thumbs" :modules="[Thumbs]" :slides-per-view="'auto'" :space-between="4" watch-slides-progress @swiper="thumbs = $event">
-          <SwiperSlide v-for="(item, index) in items" :key="item.id"><button :aria-pressed="active === index" :aria-label="`Изображение ${index + 1}`" @click="main?.slideTo(index)"><img :src="item.image" alt=""></button></SwiperSlide>
+          <SwiperSlide v-for="(item, index) in items" :key="item.id"><button :aria-pressed="active === index" :aria-label="`Изображение ${index + 1}`" @click="main?.slideTo(index)"><GalleryImage :src="item.image" /></button></SwiperSlide>
         </Swiper>
       </div>
       <button class="gallery-arrow" aria-label="Следующее изображение" @click="main?.slideNext()"><img src="assets/gallery-arrow-right.svg" alt=""></button>

@@ -14,12 +14,12 @@ export function publicResource(path) {
 }
 
 export function createSessionCache({ fetchResource, onStatus = () => {}, timeoutMs = 15000 }) {
-  const data = new Map(), pending = new Map(), tasks = new Map(), queue = [];
+  const data = new Map(), pending = new Map(), tasks = new Map();
   const chapterIds = new Set();
-  let running = false, started = false, disposed = false;
+  let started = false, disposed = false;
   const active = new Set();
   function status() {
-    return { started, running, tasks: [...tasks].map(([key,value]) => ({ key, ...value })) };
+    return { started, running: pending.size > 0, tasks: [...tasks].map(([key,value]) => ({ key, ...value })) };
   }
   const report = () => onStatus(copy(status()));
   async function fetchOne(path) {
@@ -32,35 +32,23 @@ export function createSessionCache({ fetchResource, onStatus = () => {}, timeout
       ]);
     } finally { clearTimeout(timer); active.delete(controller); }
   }
-  async function pump() {
-    if (running || disposed) return;
-    running = true;
-    while (queue.length && !disposed) {
-      const job = queue.shift();
-      tasks.set(job.key, { state: 'loading', error: '', updatedAt: null }); report();
-      try {
-        const value = await job.load();
-        if (disposed) throw new Error('Хранилище закрыто.');
-        data.set(job.key, copy(value));
-        tasks.set(job.key, { state: 'ready', error: '', updatedAt: new Date().toISOString() });
-        job.resolve(copy(value));
-      } catch {
-        // Never include credentials or server response bodies in status/log events.
-        tasks.set(job.key, { state: 'error', error: 'Не удалось загрузить данные. Повторите запрос.', updatedAt: null });
-        job.reject(new Error('Не удалось загрузить данные. Повторите запрос.'));
-      } finally { pending.delete(job.key); report(); }
-    }
-    running = false; report();
-  }
   function enqueue(key, load) {
     if (disposed) return Promise.reject(new Error('Хранилище закрыто.'));
     if (data.has(key)) return Promise.resolve(copy(data.get(key)));
     if (pending.has(key)) return pending.get(key).then(copy);
-    const promise = new Promise((resolve,reject) => queue.push({ key, load, resolve, reject }));
-    pending.set(key,promise); tasks.set(key,{state:'queued',error:'',updatedAt:null});
-    // Start after all startup jobs have been enqueued in their declared order.
-    queueMicrotask(pump);
-    return promise;
+      tasks.set(key, {state:'loading',error:'',updatedAt:null});
+      const promise = Promise.resolve().then(load).then(value => {
+        if (disposed) throw new Error('Хранилище закрыто.');
+        data.set(key, copy(value));
+        tasks.set(key, {state:'ready',error:'',updatedAt:new Date().toISOString()});
+        return copy(value);
+      }).catch(() => {
+        tasks.set(key, {state:'error',error:'Не удалось загрузить данные. Повторите запрос.',updatedAt:null});
+        throw new Error('Не удалось загрузить данные. Повторите запрос.');
+      }).finally(() => { pending.delete(key); report(); });
+      pending.set(key, promise);
+      report();
+      return promise.then(copy);
   }
   function readRaw(path) {
     const {key,name}=publicResource(path);
@@ -119,13 +107,14 @@ export function createSessionCache({ fetchResource, onStatus = () => {}, timeout
     started=true;
     const suffix=complexId ? `?residentialComplex=${encodeURIComponent(complexId)}` : '';
     const scoped=complexId ? `&residentialComplex=${encodeURIComponent(complexId)}` : '';
-    const baseJobs=[readRaw('managers'),readRaw(`presentation/chapters${suffix}`),readRaw(`sections${suffix}`)];
+    const chaptersJob=readRaw(`presentation/chapters${suffix}`);
+    const baseJobs=[readRaw('managers'),chaptersJob,readRaw(`sections${suffix}`)];
     for(const type of types) baseJobs.push(readRaw(`properties/filters?type=${type}&${statusQuery()}${scoped}`),catalogue(type,complexId));
     if(galleryPath) baseJobs.push(readRaw(galleryPath));
-    await Promise.allSettled(baseJobs);
-    const chapters=data.get(`presentation/chapters${suffix}`)?.items;
+    const baseSettled=Promise.allSettled(baseJobs);
+    const chapters=(await chaptersJob.catch(()=>null))?.items;
     if(Array.isArray(chapters)) for(const item of chapters) if(typeof item?.chapter==='string'&&/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(item.chapter)) chapterIds.add(item.chapter);
-    await Promise.allSettled([...chapterIds].map(chapter=>readRaw(`presentation/objects?chapter=${encodeURIComponent(chapter)}${complexId ? `&residentialComplex=${encodeURIComponent(complexId)}` : ''}`)));
+    await Promise.all([baseSettled,Promise.allSettled([...chapterIds].map(chapter=>readRaw(`presentation/objects?chapter=${encodeURIComponent(chapter)}${complexId ? `&residentialComplex=${encodeURIComponent(complexId)}` : ''}`)))]);
     return status();
   }
   async function retry() {
@@ -133,7 +122,7 @@ export function createSessionCache({ fetchResource, onStatus = () => {}, timeout
     for(const [key,task] of tasks) if(task.state==='error') { const parts=key.split(':'); jobs.push(parts[0]==='catalogue'?catalogue(parts[1],parts[2]||''):readRaw(key)); }
     await Promise.allSettled(jobs);return status();
   }
-  function dispose() { disposed=true; for(const controller of active) controller.abort(); for(const job of queue.splice(0))job.reject(new Error('Хранилище закрыто.')); }
+  function dispose() { disposed=true; for(const controller of active) controller.abort(); }
   return {start,read,status,retry,dispose};
 }
 

@@ -7,7 +7,11 @@ import { loadSessionManagers, realSessionEnabled } from './session.js';
 export function createBrowserDataRuntime(panel) {
   const isolated = panel !== 'full';
   const enabled = isolated && window.IdelConfig?.dataMode !== 'standalone' && new URLSearchParams(location.search).get('data') !== 'standalone';
-  if (!enabled) return { api: { role:'standalone', read:catalogRequest }, start() {}, dispose() {} };
+  if (!enabled) {
+    const cache = createSessionCache({ fetchResource: catalogRequestDirect, timeoutMs: window.IdelConfig?.dataRequestTimeoutMs || 15000 });
+    setDataGateway((path, options) => !options.token && (!options.method || options.method === 'GET') && path.startsWith('presentation/gallery?') ? cache.read(path) : catalogRequestDirect(path, options));
+    return { api: { role:'standalone', read:catalogRequest, prefetchGallery(id) { return cache.read(`presentation/gallery?residentialComplex=${encodeURIComponent(id)}`); } }, start() {}, dispose() { cache.dispose(); setDataGateway(null); } };
+  }
   let stopped=false;
   if (panel === 'session' || panel === 'fourFullscreen') {
     const handling = new Set();
@@ -63,8 +67,8 @@ export function createBrowserDataRuntime(panel) {
       return true;
     }
     return {
-      api:{role:'owner',getStatus:cache.status,read:readForPanel,retry:cache.retry,handleRequest, setSelectedComplexId(id){ selectedComplexId = /^[1-9]\d*$/.test(id) ? id : ''; for (const resolve of complexWaiters) resolve(); complexWaiters.clear(); }},
-      async start(){const config=window.IdelConfig||{}; const complexId=useComplex ? await waitForComplex() : ''; return cache.start({complexId, ...(config.galleryApi ? {galleryPath:useComplex ? `presentation/gallery?residentialComplex=${encodeURIComponent(complexId||config.galleryComplexId||148)}` : 'presentation/gallery'} : {})})},
+      api:{role:'owner',getStatus:cache.status,read:readForPanel,retry:cache.retry,handleRequest, prefetchGallery(id){return cache.read(`presentation/gallery?residentialComplex=${encodeURIComponent(id)}`)}, setSelectedComplexId(id){ selectedComplexId = /^[1-9]\d*$/.test(id) ? id : ''; for (const resolve of complexWaiters) resolve(); complexWaiters.clear(); }},
+      async start(){const complexId=useComplex ? await waitForComplex() : ''; return cache.start({complexId})},
       dispose(){stopped=true;for(const resolve of complexWaiters) resolve();complexWaiters.clear();cache.dispose();setDataGateway(null)},
     };
   }
