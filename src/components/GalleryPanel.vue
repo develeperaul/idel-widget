@@ -1,37 +1,39 @@
 <script setup>
 import CloseButton from './CloseButton.vue';
-import { ref, watch, onMounted, onUnmounted } from 'vue';
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import GalleryViewer from './GalleryViewer.vue';
-import { catalogRequest, getActiveComplexId, mediaUrl } from '../api/catalog.js';
+import { catalogRequest, mediaUrl } from '../api/catalog.js';
 const props = defineProps({ remoteViewer: Boolean, selectedComplexId: { type: String, default: '' } });
 const emit = defineEmits(['close', 'open-viewer']);
-const useApi = window.IdelConfig?.galleryApi === true;
-const items = ref(useApi ? [] : Array.from({ length: 25 }, (_, index) => ({ id: index + 1, title: `Изображение галереи ${index + 1}`, image: `assets/gallery/${String(index + 1).padStart(2, '0')}.jpg`, detailImage: `assets/gallery/${String(index + 1).padStart(2, '0')}.jpg` })));
+const useApi = computed(() => !!props.selectedComplexId || window.IdelConfig?.galleryApi === true);
+const mockItems = () => Array.from({ length: 25 }, (_, index) => ({ id: index + 1, title: `Изображение галереи ${index + 1}`, image: `assets/gallery/${String(index + 1).padStart(2, '0')}.jpg`, detailImage: `assets/gallery/${String(index + 1).padStart(2, '0')}.jpg` }));
+const items = ref([]);
 const selected = ref(-1), loading = ref(false), error = ref('');
-let requestGeneration = 0;
+let generation = 0;
 async function loadGallery() {
-  const generation = ++requestGeneration;
-  const complexId = Number(props.selectedComplexId || getActiveComplexId() || window.IdelConfig?.galleryComplexId);
-  if (!Number.isSafeInteger(complexId) || complexId < 1) { error.value = 'Выберите жилой комплекс для загрузки галереи.'; return; }
+  const request = ++generation;
+  selected.value = -1; items.value = []; error.value = ''; loading.value = false;
+  if (!useApi.value) { items.value = mockItems(); return; }
+  const complexId = Number(props.selectedComplexId || window.IdelConfig?.galleryComplexId);
+  if (!Number.isSafeInteger(complexId) || complexId < 1) { error.value = 'Укажите IdelConfig.galleryComplexId для загрузки галереи.'; return; }
   loading.value = true; error.value = '';
   try {
     const data = await catalogRequest(`presentation/gallery?residentialComplex=${complexId}`);
-    if (generation !== requestGeneration) return;
     if (!Array.isArray(data.items)) throw new Error('Некорректный ответ галереи.');
     const next = data.items.map(item => ({ id: item.id, title: item.title || '', image: mediaUrl(item.image), detailImage: mediaUrl(item.detailImage || item.image), sort: item.sort }));
     if (next.some(item => !item.image || !item.detailImage || !Number.isSafeInteger(item.id))) throw new Error('Некорректные изображения галереи.');
-    items.value = next.sort((a, b) => (Number(a.sort) || 0) - (Number(b.sort) || 0) || a.id - b.id);
-  } catch (cause) { if (generation === requestGeneration) error.value = cause.message || 'Не удалось загрузить галерею.'; }
-  finally { if (generation === requestGeneration) loading.value = false; }
+    if (request === generation) items.value = next.sort((a, b) => (Number(a.sort) || 0) - (Number(b.sort) || 0) || a.id - b.id);
+  } catch (cause) { if (request === generation) error.value = cause.message || 'Не удалось загрузить галерею.'; }
+  finally { if (request === generation) loading.value = false; }
 }
 function open(index) {
   if (props.remoteViewer) emit('open-viewer', { items: items.value, index });
   else selected.value = index;
 }
 function onKey(event) { if (event.key === 'Escape' && selected.value < 0) emit('close'); }
-watch(() => props.selectedComplexId, id => { if (useApi && id) loadGallery(); });
-onMounted(() => { document.addEventListener('keydown', onKey); if (useApi) loadGallery(); });
-onUnmounted(() => { requestGeneration++; document.removeEventListener('keydown', onKey); });
+watch(() => props.selectedComplexId, loadGallery, { immediate: true });
+onMounted(() => document.addEventListener('keydown', onKey));
+onUnmounted(() => { generation++; document.removeEventListener('keydown', onKey); });
 </script>
 <template>
   <section class="gallery-panel glass" aria-label="Галерея">

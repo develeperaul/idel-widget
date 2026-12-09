@@ -61,6 +61,40 @@ const http = require('node:http');
     await isolated.waitForFunction(() => document.querySelector('.project span')?.textContent === 'Второй ЖК');
     assert.ok((await isolated.locator('.logo .developer-logo').getAttribute('src')).endsWith('/upload/developer-2.png'));
     await isolated.close();
+    const gallery = await browser.newPage();
+    const galleryCalls = [];
+    await gallery.route('**/api/**', async route => {
+      const url = new URL(route.request().url());
+      if (url.pathname === '/api/presentation/gallery') {
+        const id = url.searchParams.get('residentialComplex'); galleryCalls.push(id);
+        if (id === '1947') await new Promise(resolve => setTimeout(resolve, 600));
+        return route.fulfill({ json: { items: [{ id: Number(id), title: `ЖК ${id}`, image: '/upload/a.jpg', detailImage: '/upload/b.jpg', sort: 1 }] }, headers: { 'Access-Control-Allow-Origin': '*' } });
+      }
+      return route.fulfill({ json: { items: [], meta: { total: 0, hasNext: false } }, headers: { 'Access-Control-Allow-Origin': '*' } });
+    });
+    await gallery.goto(`${base}?mode=unreal&panel=gallery&data=standalone`);
+    await gallery.waitForFunction(() => !!window.IdelWidget);
+    await gallery.evaluate(() => window.IdelWidget.setState({selectedComplexId:'1947'}));
+    await gallery.waitForFunction(() => document.querySelector('[role=status]')?.textContent.includes('Загрузка'));
+    await gallery.evaluate(() => window.IdelWidget.setState({selectedComplexId:'1948'}));
+    await gallery.waitForFunction(() => document.querySelector('.gallery-grid img')?.alt === 'ЖК 1948');
+    await gallery.waitForTimeout(800);
+    assert.equal(await gallery.locator('.gallery-grid img').getAttribute('alt'), 'ЖК 1948');
+    assert.deepEqual(galleryCalls, ['1947', '1948']);
+    await gallery.close();
+    const omega = await browser.newPage();
+    const omegaRequests = [];
+    await omega.route('**/api/**', route => {
+      const url = new URL(route.request().url());
+      if (url.pathname === '/api/presentation/gallery') omegaRequests.push(url.searchParams.get('residentialComplex'));
+      return route.fulfill({ json: { items: url.pathname === '/api/presentation/gallery' ? [{ id: 1, title: 'Омега', image: '/upload/a.jpg', detailImage: '/upload/b.jpg' }] : [], meta: { total: 0, hasNext: false } }, headers: { 'Access-Control-Allow-Origin': '*' } });
+    });
+    await omega.goto(`${base}?project=omega&mode=unreal&panel=gallery&data=standalone`);
+    await omega.waitForFunction(() => !!window.IdelWidget);
+    await omega.evaluate(() => window.IdelWidget.setState({selectedComplexId:'1947'}));
+    await omega.waitForFunction(() => document.querySelector('.gallery-grid img')?.alt === 'Омега');
+    assert.deepEqual(omegaRequests, ['1947'], 'Omega gallery must retain the selected complex ID');
+    await omega.close();
     console.log('PASS local startup: preload, two complexes, single complex, scoped presentation');
   } finally { await browser.close(); await new Promise(resolve => server.close(resolve)); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

@@ -29,7 +29,7 @@ export function createBrowserDataRuntime(panel) {
       publicResource(path);
       if (!useComplex && isScoped(path)) {
         const url = new URL(path, 'https://cache.invalid/');
-        url.searchParams.delete('residentialComplex');
+        if (url.pathname !== '/presentation/gallery') url.searchParams.delete('residentialComplex');
         path = url.pathname.slice(1) + url.search;
       }
       if (!useComplex || !isScoped(path)) return cache.read(path);

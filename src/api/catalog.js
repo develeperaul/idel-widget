@@ -10,14 +10,14 @@ export function getActiveComplexId() { return activeComplexId; }
 function scopedPath(path) {
   if (window.IdelConfig?.scopeRequestsByComplex === false) {
     const url = new URL(path, 'https://idel.invalid/');
-    url.searchParams.delete('residentialComplex');
+    if (url.pathname !== '/presentation/gallery') url.searchParams.delete('residentialComplex');
     return url.pathname.slice(1) + (url.search ? url.search : '');
   }
   if (!activeComplexId) return path;
   const url = new URL(path, 'https://idel.invalid/');
   const supported = new Set(['/presentation/chapters', '/presentation/objects', '/presentation/gallery', '/sections', '/properties', '/properties/filters']);
   if (!supported.has(url.pathname)) return path;
-  url.searchParams.set('residentialComplex', activeComplexId);
+  if (url.pathname !== '/presentation/gallery' || !url.searchParams.has('residentialComplex')) url.searchParams.set('residentialComplex', activeComplexId);
   return url.pathname.slice(1) + '?' + url.searchParams.toString();
 }
 
