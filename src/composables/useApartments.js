@@ -237,6 +237,8 @@ export function useApartments({ facadeOwner = false } = {}) {
   }
   function closeDetails() { state.detailsOpen = false; send('ui.apartment.details.close', { id: state.selectedId }); }
   function beginCapture({ captureId } = {}) {
+    // Screenshots belong only to an authenticated client session.
+    if (!profileSession || !sessionToken) return false;
     if (typeof captureId !== 'string' || !captureId || captureId.length > 128) return false;
     clearCapture();
     pendingCapture = { captureId, propertyId: state.selectedId }; state.capturePending = true;
@@ -245,7 +247,7 @@ export function useApartments({ facadeOwner = false } = {}) {
   }
   function capture() {
     const captureId = `capture-${Date.now()}-${++captureSequence}`;
-    beginCapture({ captureId });
+    if (!beginCapture({ captureId })) return false;
     send('scene.screenshot', { captureId, propertyId: state.selectedId });
     return captureId;
   }

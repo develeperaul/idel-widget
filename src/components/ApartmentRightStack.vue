@@ -23,9 +23,17 @@ watch(() => props.state.favoriteItems.map(item => `${item.type}:${item.id}`), (k
   for (const key of keys) if (!previous.includes(key)) add('favorite', props.state.favoriteItems.find(item => `${item.type}:${item.id}` === key));
   retain(n => n.kind !== 'favorite' || keys.includes(`${n.item.type}:${n.item.id}`));
 }, { flush: 'sync' });
-watch(() => props.state.screenshots.map(item => item.id), (ids, previous = []) => {
+watch(() => props.state.screenshots.filter(item => item.serverId).map(item => ({ ...item })), (items, previous = []) => {
+  const ids = items.map(item => item.id);
+  const previousIds = new Set(previous.map(item => item.id));
+  // Show screenshots only after the server confirms the uploaded image.
+  for (const notice of notices.value) {
+    if (notice.kind !== 'screenshot') continue;
+    const current = items.find(item => item.id === notice.item.id);
+    if (current) notice.item = current;
+  }
   // screenshots are stored newest first; append arrivals in action order.
-  for (const id of [...ids].reverse()) if (!previous.includes(id)) add('screenshot', props.state.screenshots.find(item => item.id === id));
+  for (const item of [...items].reverse()) if (!previousIds.has(item.id)) add('screenshot', item);
   retain(n => n.kind !== 'screenshot' || ids.includes(n.item.id));
 }, { flush: 'sync' });
 </script>
