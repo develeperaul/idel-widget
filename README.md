@@ -13,6 +13,15 @@
 
 ## 08.12.2026 — архив фасада YesConnector
 
+## 14.12.2026 — актуальный запуск через ENV
+
+Папка build/ создаётся локально и исключена из Git. После клонирования скопируйте .env.example в .env, настройте профиль и API, выполните npm ci и npm run build перед открытием index.html через file://. После обновления исходников пересоберите виджет.
+
+Скопируйте .env.example в .env только при отсутствии .env. В каждой папке задайте свои значения. Для Иделя VITE_API_BASE_URL=https://idel.yes-project.ru/api, VITE_API_PROXY_TARGET=https://idel.yes-project.ru, VITE_WIDGET_PROFILE=idel, VITE_DEV_PORT=5175. Для Омеги соответственно https://aa.yes-project.ru/api, https://aa.yes-project.ru, omega, 5176. VITE_DEV_HOST=localhost. В .env.development.local задайте VITE_API_BASE_URL=/api для прокси Vite (/api и /upload). Профиль включает функции интерфейса и не задаёт домен. Как 5 декабря, явный внешний window.IdelConfig.apiBaseUrl до старта имеет приоритет для тестов. Штатный index.html его не задаёт.
+После изменения ENV перезапустите npm run dev. Для Unreal выполните npm run build, затем python3 scripts/package_unreal.py ../output/имя-сборки.zip. Распакуйте весь ZIP в каталог виджета. URL index.html?mode=unreal&panel=fourLeft и остальные панели сохраняют mode и panel. Параметр project игнорируется. Не заменяйте index.html при упаковке. При смене проекта пересоберите build/app.js в нужной папке. Исторические инструкции ниже про выбор через project больше не применяются.
+Обе копии: build, npm test, panels.test.cjs, facade-yesconnector.test.mjs и project-profiles.test.cjs прошли. Chrome с перехватом запросов подтвердил адреса в file:// и /api в dev, цели прокси сверены с ENV. Серверные ответы и Unreal Play не проверены.
+
+
 Архив `idel-widget-2026-12-08-facade-yesconnector-full.zip` содержит текущую сборку Идель: `index.html`, CSS, `build/` и `assets/` в корне. Распаковать в папку виджета проекта после остановки Play и сохранения копии прежней версии. Проверены сборка, целостность ZIP и соответствие файлов исходной сборке. Подключение коннектора и работа фасада в Unreal Play не проверены; условия и тест — [PANELS.md](PANELS.md#08122026--команды-фасада-yesconnector). SHA-256: `2b8eb3870e1385e6e169e6a3ea325c5e11fdfd44c0dcd1a83daec31b83986339`.
 
 ## 12.11.2026 — поиск квартиры по номеру
