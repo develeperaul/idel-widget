@@ -5224,3 +5224,5 @@ BrowserEnvironment (а также fourLeft) запрашивает у BrowserSes
 
 Сборка `../idel-widget-2026-12-09-client-screenshot-full.zip`: 197 файлов, тот же перечень что `../idel-widget-2026-12-09-idle-activity-full.zip`, отличается только build/app.js; CSS сборки совпадает с текущей локальной. SHA-256 `bd1436e826aed2cbfe0bd8210548836b5ebc8b46032a61958daf718a72815eab`. npm run build, npm test, panels.test.cjs, screenshot-session-policy.test.cjs, right-notifications.test.cjs — PASS. Архив включает другие текущие локальные правки в app.js; установка в Unreal, реальные клиентские загрузка и показ, запрет Shot и PNG для гостя, packaged build не проверены.
 
+
+10.12.2026: BrowserSession показывает HTML/text согласие из `privacyPolicy` выбранного ЖК; BrowserSaved передаёт `telegramQr`/`maxQr` в диалоги отправки. Источник — `GET /api/complexes`, потребителям нужен существующий data relay и `selectedComplexId`; профиль Иделя использует настроенный `galleryComplexId` при отсутствии выбора. При отсутствии данных показывается сообщение. На фикстуре Chrome проверены текст, очистка HTML и оба QR в отдельной панели. Серверное API с полями и Unreal Play пока не проверены.

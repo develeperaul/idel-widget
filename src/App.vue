@@ -56,6 +56,10 @@ async function syncSelectedComplex() {
   } catch {}
   if (!complexSyncStopped) complexSyncTimer = setTimeout(syncSelectedComplex, 2000);
 }
+const contentComplex = computed(() => {
+  const id = selectedComplexId.value || (!realComplexSelection && window.IdelConfig?.galleryComplexId ? String(window.IdelConfig.galleryComplexId) : '');
+  return complexes.value.find(item => item.id === id) || null;
+});
 const welcomeLogo = computed(() => {
   if (!realComplexSelection || !complexes.value.length) return '';
   const logo = complexes.value[0].developerLogo;
@@ -249,7 +253,7 @@ onMounted(() => {
   console.log('IDEL:DEBUG onMounted panel=' + panel + ' isolated=' + isolated);
   send('ui.ready', { version: 1, panel });
   const startup = dataRuntime.start();
-  if (localComplexPreview || (sessionOwner && realComplexSelection)) refreshComplexes();
+  if (!complexesPreview) refreshComplexes(false, true);
   if (realComplexSelection && dataRuntime.api.role === 'consumer') syncSelectedComplex();
   if (publishPointLabels) {
     Promise.resolve(startup).then(() => {
@@ -324,9 +328,9 @@ onUnmounted(() => { complexSyncStopped = true; clearTimeout(complexSyncTimer); d
   <OfflineDialog v-if="connectivityUnavailable" server-unavailable @close="dismissConnectivity" />
   <GalleryViewer v-if="galleryViewer" :items="galleryViewer.items" :initial-index="galleryViewer.index" @close="galleryViewer = null; send('ui.gallery.viewer.close', {})" />
   <WelcomeScreen ref="welcome" :logo="welcomeLogo" :allow-fallback="!realComplexSelection" :hidden="screen !== 'welcome'" @start="start" />
-  <SessionForm ref="form" :hidden="screen !== 'session'" @close="reset" @enter="finish" />
+  <SessionForm ref="form" :privacy-policy="contentComplex?.privacyPolicy || null" :hidden="screen !== 'session'" @close="reset" @enter="finish" />
   <ApartmentIsolatedPanel v-if="apartmentPanel" ref="presentation" :panel="panel" />
-  <PresentationPanel v-else :selected-complex-id="selectedComplexId" :key="localComplexPreview ? selectedComplexId : 'default'" ref="presentation" :complex="selectedComplex" :panel="group?.panel || panel" :group="group?.role || ''" :browser-panel="panel" :initial-view="previewView || ''" :preview="!group && query.get('mode') !== 'unreal'" :end-session="reset" :hidden="screen !== 'presentation'" />
+  <PresentationPanel v-else :content-complex="contentComplex" :selected-complex-id="selectedComplexId" :key="localComplexPreview ? selectedComplexId : 'default'" ref="presentation" :complex="selectedComplex" :panel="group?.panel || panel" :group="group?.role || ''" :browser-panel="panel" :initial-view="previewView || ''" :preview="!group && query.get('mode') !== 'unreal'" :end-session="reset" :hidden="screen !== 'presentation'" />
   <aside v-if="sessionOwner && cacheStatus?.started && cacheHasErrors && (group ? ['welcome','session'].includes(screen) : screen!=='complete')" class="data-cache-status glass" role="status" aria-live="polite">
     <template v-if="cacheHasErrors"><span>Часть данных недоступна.</span><button type="button" @click="dataRuntime.api.retry()">Повторить загрузку</button></template>
   </aside>
