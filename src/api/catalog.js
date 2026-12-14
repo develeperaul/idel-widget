@@ -1,5 +1,6 @@
 import { throughDataGateway } from './dataGateway.js';
-const configuredBase = window.IdelConfig?.apiBaseUrl || import.meta.env.VITE_API_BASE_URL || 'https://idel.yes-project.ru/api';
+const configuredBase = window.IdelConfig?.apiBaseUrl || import.meta.env?.VITE_API_BASE_URL;
+if (!configuredBase) throw new Error('Укажите VITE_API_BASE_URL в .env');
 export const apiBase = new URL(configuredBase.replace(/\/$/, '') + '/', location.href);
 let activeComplexId = '';
 export function setActiveComplexId(id) {

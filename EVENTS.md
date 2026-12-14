@@ -1,5 +1,8 @@
 ## 12.11.2026 — поиск по номеру квартиры
 
+14.12.2026 — Актуальны настройки ENV из начала README.md. project в URL игнорируется. Профиль выбирается VITE_WIDGET_PROFILE, адрес API — VITE_API_BASE_URL. События и размеры панелей в этой правке не менялись.
+
+
 Каждый клик «По номеру» пишет в консоль браузера-источника одну команду `IDEL:{"id":"idel_1","method":"ui.apartments.search.open","params":{}}`. Значение `id` меняется. В полном веб-интерфейсе клик также открывает попап локально. Команду из `fourLeft`, `apartmentFilters` и `apartmentLeft` принимает `IdelWidget.handleMessage` в браузере сессии `fourFullscreen` или `session`. Входящее сообщение открывает попап без повторной отправки команды. Для прямого открытия доступен `IdelWidget.setState({ apartmentSearchOpen: true })`.
 
 Крестик, клик по затемнению и Escape закрывают попап и отправляют `ui.apartments.search.close` с пустым `params` из браузера, в котором открыт поиск. При выборе квартиры переходом управляет `ui.apartment.details`. Программное закрытие через `IdelWidget.setState({ apartmentSearchOpen: false })` проходит без эха.
