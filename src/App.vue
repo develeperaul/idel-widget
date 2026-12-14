@@ -313,6 +313,12 @@ async function handleFourMessage(raw) {
   if (message.method === 'ui.presentation.state' && ['left', 'navigation'].includes(group.role)) return setWidgetState(value);
   if (message.method === 'ui.presentation.description' && group.role === 'left') return setWidgetState(value);
   if (message.method === 'ui.favorites' && group.role === 'center') return setWidgetState({ view: 'saved', hidden: false });
+  if (message.method === 'ui.saved.openApartment' && value.action === 'tour' &&
+      group.role === 'fullscreen' && window.IdelConfig?.tourYesConnector) {
+    if (!Number.isSafeInteger(value.id) || value.id <= 0) return false;
+    await setWidgetState({ view: 'apartments', apartments: { selectedId: value.id, detailsOpen: false } });
+    return presentation.value?.apartmentApi.requestSelectedTour(value.id) ?? false;
+  }
   if (['ui.apartment.details', 'ui.saved.openApartment'].includes(message.method) && group.role === 'fullscreen') return setWidgetState({ view: 'apartments', hidden: false, apartments: { selectedId: value.id, detailsOpen: true } });
   if (message.method === 'ui.apartments' && ['left', 'navigation', 'center'].includes(group.role)) return setWidgetState({ view: 'apartments', hidden: false, apartments: { mode: value.mode || 'facade', filters: value.filters } });
   if (message.method === 'session.ended' && !sessionOwner) { presentation.value.apartmentApi.resetMaterials(); const result=setWidgetState({ view: 'home', hidden: false, categories: [], chapterTargets: {} }); if(group.role==='navigation') presentation.value.openNavigation(); return result; }

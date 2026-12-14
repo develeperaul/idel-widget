@@ -43,7 +43,6 @@ export function useApartments({ facadeOwner = false } = {}) {
       if (entries.length !== items.length) console.warn('YesConnector: квартиры без ключа сцены или комнатности не переданы:', items.length - entries.length);
       return items;
     }).catch(error => { if (error.name !== 'AbortError') console.warn('YesConnector: не удалось загрузить каталог фасада', error); return null; });
-    sendEnvironmentCommand({ cmd: 'home' });
     sendEnvironmentCommand({ cmd: 'pickActive', on: true });
     sendEnvironmentCommand({ cmd: 'pick', view: 'facade' });
   }
@@ -144,7 +143,10 @@ export function useApartments({ facadeOwner = false } = {}) {
   async function open(notify = true) {
     if (state.active) return;
     state.active = true; state.propertyType = 'apartment'; state.mode = 'facade'; state.floorView = null; state.filters = emptyApartmentFilters(); clearSelection();
-    if (facadeOwner) startFacade();
+    if (facadeOwner) {
+      sendEnvironmentCommand({ cmd: 'home', instant: false });
+      startFacade();
+    }
     if (notify) send('ui.apartments', { mode: 'facade', filters: copy(state.filters) });
     state.metadata = null;
     const metadata = loadMetadata().catch(error => { if (error.name !== 'AbortError' && state.active) state.error = 'Не удалось загрузить фильтры. Попробуйте ещё раз.'; });
@@ -206,7 +208,6 @@ export function useApartments({ facadeOwner = false } = {}) {
       state.filters = emptyApartmentFilters();
       clearSelection(true);
       if (facadeOwner) {
-        sendEnvironmentCommand({ cmd: 'home' });
         sendEnvironmentCommand({ cmd: 'pickActive', on: true });
         sendEnvironmentCommand({ cmd: 'pick', view: mode === 'floors' ? 'top' : 'facade' });
       }
@@ -521,7 +522,17 @@ export function useApartments({ facadeOwner = false } = {}) {
     favoriteQueue = Promise.resolve(); favoritePending = 0; state.favoriteBusy = false;
     sessionToken = ''; hasSession.value = false;
   }
-  function requestView(kind, options = {}) { if (state.selected) send(`scene.apartment.${kind}`, { id: state.selected.id, sceneObjectKey: state.selected.sceneObjectKey || null, ...options }); }
+  function requestView(kind, options = {}, item = state.selected) {
+    if (!item) return false;
+    const flatId = typeof item.sceneObjectKey === 'string' ? item.sceneObjectKey.trim() : '';
+    if (kind === 'tour' && window.IdelConfig?.tourYesConnector && flatId &&
+        typeof window.ue?.yes?.command === 'function') {
+      sendEnvironmentCommand({ cmd: 'flat', flatId, view: 'tour' });
+      return true;
+    }
+    send(`scene.apartment.${kind}`, { id: item.id, sceneObjectKey: item.sceneObjectKey || null, ...options });
+    return true;
+  }
   async function restore(next = {}) {
     if (next.propertyType && next.propertyType !== state.propertyType) await setPropertyType(next.propertyType, false);
     if (next.filters) await setFilters(next.filters, false);

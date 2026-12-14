@@ -1,5 +1,14 @@
 ## 14.12.2026 — селектор этажей только в режиме «Этажи»
 
+## 14.12.2026 — актуальный запуск через ENV
+
+Папка build/ создаётся локально и исключена из Git. После клонирования скопируйте .env.example в .env, настройте профиль и API, выполните npm ci и npm run build перед открытием index.html через file://. После обновления исходников пересоберите виджет.
+
+Скопируйте .env.example в .env только при отсутствии .env. В каждой папке задайте свои значения. Для Иделя VITE_API_BASE_URL=https://idel.yes-project.ru/api, VITE_API_PROXY_TARGET=https://idel.yes-project.ru, VITE_WIDGET_PROFILE=idel, VITE_DEV_PORT=5175. Для Омеги соответственно https://aa.yes-project.ru/api, https://aa.yes-project.ru, omega, 5176. VITE_DEV_HOST=localhost. В .env.development.local задайте VITE_API_BASE_URL=/api для прокси Vite (/api и /upload). Профиль включает функции интерфейса и не задаёт домен. Как 5 декабря, явный внешний window.IdelConfig.apiBaseUrl до старта имеет приоритет для тестов. Штатный index.html его не задаёт.
+После изменения ENV перезапустите npm run dev. Для Unreal выполните npm run build, затем python3 scripts/package_unreal.py ../output/имя-сборки.zip. Распакуйте весь ZIP в каталог виджета. URL index.html?mode=unreal&panel=fourLeft и остальные панели сохраняют mode и panel. Параметр project игнорируется. Не заменяйте index.html при упаковке. При смене проекта пересоберите build/app.js в нужной папке. Исторические инструкции ниже про выбор через project больше не применяются.
+Обе копии: build, npm test, panels.test.cjs, facade-yesconnector.test.mjs и project-profiles.test.cjs прошли. Chrome с перехватом запросов подтвердил адреса в file:// и /api в dev, цели прокси сверены с ENV. Серверные ответы и Unreal Play не проверены.
+
+
 Новая сборка: `idel-widget-2026-12-14-facade-floor-rail.zip`. В `fourLeft` этажный список скрыт на фасаде даже при выбранной секции; появляется только в режиме «Этажи» и при выбранной секции. Временная диагностическая плашка удалена. Chrome с fixture API проверил фасад с выбранной секцией, открытие в режиме «Этажи» и возврат на фасад. Unreal Play для этой сборки пока не подтверждён.
 
 ## 08.12.2026 — архив фасада YesConnector
@@ -699,3 +708,14 @@ Runtime включает фоновую параллельную загрузк�
 11.12.2026: подготовлен архив `../output/idel-widget-2026-12-11-policy-qr.zip` (SHA-256 `4ce0c7bad4c6c102943b3f9ca4edbaead54efa43b75a0817741d29ad540b1a8b`) с данными политики и QR из API Иделя. Распаковать в папку виджета проекта после остановки Play; `index.html`, CSS, `build/`, `assets/` должны лежать рядом. Сборка, `npm test`, `panels.test.cjs`, целостность архива и совпадение основных файлов проверены. Chrome file:// для BrowserSession с реальным GET `/api/complexes` показал документ, используя mock-сессию без записи данных. В двух отдельных страницах Chrome BrowserSession и BrowserSaved с тестовым JS relay запросы `data.request/data.response` принесли QR из реального API; оба PNG декодированы. Это не проверка Blueprint или Play. Удалённая сессия Windows была отключена; текущий путь и установка в Unreal не подтверждены.
 
 14.12.2026 — В общей сборке без параметров открывается Омега. Для Иделя добавьте project=idel в URL каждого браузера, например index.html?project=idel&mode=unreal&panel=fourLeft.
+
+
+14.12.2026 — output/idel-widget-20261214.zip, 203 файла, SHA-256 01942e9e785434b2e093ea8148796bab62695275960bc4f4cc8127f0211c4159. Из idel-widget ded0911 выполнить npm run build, взять RUNTIME_FILES, DOCUMENTS из scripts/package_unreal.py и assets/**. Только в архивном index.html заменить !== "idel" на === "omega" для запуска Иделя без project, добавить пояснение в архивный README. Распаковать в каталог виджета с index.html в корне, сохранить mode и panel. Проверить открытие Иделя и список этажей только в floors с секцией. Сборка и побайтовая сверка ZIP прошли, браузер и Play этой версии не проверены.
+
+14.12.2026 — При входе через «Выбор квартир» fourLeft (Yes Web Browser) вызывает window.ue.yes.command: {"cmd":"home","instant":false} один раз перед pickActive и pick facade. Повторное открытие активного подбора и Фасад ↔ Этажи не отправляют home. Проверить в Play плавный возврат при входе и отсутствие сброса камеры командой home при смене режима. Поддержка instant в JSON и Play не подтверждены. Build, npm test, panels.test.cjs и facade-yesconnector.test.mjs прошли.
+
+## 14.12.2026 — Идель, 3D-тур через YesConnector 0.3.9
+
+Архив idel-widget-tour-20261214.zip запускает Идель без project. В общей копии index.html?project=idel&mode=unreal&panel=fourRight. Нужен Yes Web Browser в окне кнопки (fourRight — карточка, fourCenter — список и сохранённое, fourFullscreen — подробности, поиск, вид из окна). Геометрия прежняя.
+При tourYesConnector=true кнопка отправляет window.ue.yes.command(JSON.stringify({cmd:'flat',flatId:item.sceneObjectKey.trim(),view:'tour'})). Без ключа или моста прежний путь scene.apartment.tour {id,sceneObjectKey}. Для отдельного сохранённого в таком случае переслать ui.saved.openApartment {id,action:'tour'} в window.IdelWidget.handleMessage окна fourFullscreen для загрузки квартиры по id. Омега по умолчанию использует прежний путь.
+В Play проверить View Words → tour, точку квартиры, On Flat View, flatView с нужным ключом и фактический вход. viewState mode=tour зависит от уведомления сцены. tourExit рассылает OnTourExit, возврат камеры требует обработчика. Видимость UMG и выход не менялись. Chrome на фикстуре подтвердил карточку, сохранённое, приём пересылки и старый путь без моста в карточке. Build, npm test, panels.test.cjs и facade-yesconnector.test.mjs прошли. Play и packaged build не проверены.

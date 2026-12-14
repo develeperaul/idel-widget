@@ -233,6 +233,10 @@ async function finishSession(save) {
   else exitError.value = 'Не удалось сохранить материалы на этом устройстве. Сессия осталась открытой.';
 }
 async function openSavedApartment(id, action = 'details') {
+  if (action === 'tour' && window.IdelConfig?.tourYesConnector && typeof window.ue?.yes?.command === 'function') {
+    const item = apartmentState.favoriteItems.find(entry => entry.type === 'apartment' && entry.id === id);
+    if (typeof item?.sceneObjectKey === "string" && item.sceneObjectKey.trim()) return apartments.requestView('tour', {}, item);
+  }
   if (props.panel === 'saved' || props.group === 'center') { send('ui.saved.openApartment', action === 'details' ? { id } : { id, action }); return; }
   state.view = 'apartments';
   await apartments.open();
@@ -487,7 +491,7 @@ function applyApartmentState(packet) {
   return setState({ ...(packet.view === 'apartments' ? { view: 'apartments' } : {}), apartments: packet.apartments, materials: packet.materials });
 }
 if (profile || props.browserPanel === 'session') watch(() => JSON.stringify([apartments.snapshot(), apartments.getMaterials(), windowViewIndex.value]), publishApartmentState, { flush: 'post' });
-defineExpose({setState, applyApartmentState, publishApartmentState, selectPresentationObject, openNavigation, apartmentApi: { select: apartments.select, details: apartments.details, toggleFavorite: apartments.toggleFavorite, changeProfileFavorite: apartments.changeProfileFavorite, removeScreenshot: apartments.removeScreenshot, requestScreenshotRemoval: apartments.requestScreenshotRemoval, setFloor: apartments.setFloor, sceneReady: apartments.sceneReady, beginCapture: apartments.beginCapture, setScreenshot: apartments.setScreenshot, applyScreenshotUpload: apartments.applyScreenshotUpload, loadScreenshot: apartments.loadScreenshot, setSessionToken: apartments.setSessionToken, reloadMaterials: apartments.reloadMaterials, setMaterials: apartments.setMaterials, resetMaterials, getMaterials: apartments.getMaterials }, getState: () => ({...state, categories: [...state.categories], chapterTargets: {...state.chapterTargets}, apartments: {...apartments.snapshot(), windowViewIndex: windowViewIndex.value}}), focus: () => root.value.querySelector('button')?.focus()});
+defineExpose({setState, applyApartmentState, publishApartmentState, selectPresentationObject, openNavigation, apartmentApi: { requestSelectedTour: id => apartmentState.selected?.id === id && apartments.requestView('tour'), select: apartments.select, details: apartments.details, toggleFavorite: apartments.toggleFavorite, changeProfileFavorite: apartments.changeProfileFavorite, removeScreenshot: apartments.removeScreenshot, requestScreenshotRemoval: apartments.requestScreenshotRemoval, setFloor: apartments.setFloor, sceneReady: apartments.sceneReady, beginCapture: apartments.beginCapture, setScreenshot: apartments.setScreenshot, applyScreenshotUpload: apartments.applyScreenshotUpload, loadScreenshot: apartments.loadScreenshot, setSessionToken: apartments.setSessionToken, reloadMaterials: apartments.reloadMaterials, setMaterials: apartments.setMaterials, resetMaterials, getMaterials: apartments.getMaterials }, getState: () => ({...state, categories: [...state.categories], chapterTargets: {...state.chapterTargets}, apartments: {...apartments.snapshot(), windowViewIndex: windowViewIndex.value}}), focus: () => root.value.querySelector('button')?.focus()});
 </script>
 <template>
   <main ref="root" id="presentation" :class="{ 'window-active': windowViewIndex !== null }" :data-view="state.view" :inert="group !== 'center' && (apartmentState.detailsOpen || windowViewIndex !== null)" :aria-hidden="group !== 'center' && (apartmentState.detailsOpen || windowViewIndex !== null) || undefined" aria-label="Управление презентацией">

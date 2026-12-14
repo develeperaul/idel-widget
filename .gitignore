@@ -5,3 +5,6 @@ preview-*.png
 .env
 .env.*
 !.env.example
+
+# Vite output includes the local API URL and UI profile.
+/build/

@@ -20,7 +20,7 @@ setDataGateway(async path => {
 const a = useApartments({ facadeOwner: true });
 await a.open(false);
 assert.deepEqual(yes.slice(0, 3), [
-  { cmd: 'home' },
+  { cmd: 'home', instant: false },
   { cmd: 'pickActive', on: true },
   { cmd: 'pick', view: 'facade' },
 ], 'entering facade returns home before enabling apartment picking');
@@ -44,6 +44,7 @@ assert.equal(a.setFloor(5), true);
 assert.deepEqual(yes.findLast(x => x.cmd === 'floor'), { cmd: 'floor', corpus: 1, section: 1, floor: 5 }, 'changing the selected floor sends a new connector command');
 await a.setMode('facade');
 assert.equal(a.state.floorView, null, 'leaving floor mode clears the selected floor');
+assert.equal(yes.filter(x => x.cmd === 'home').length, 1, 'mode changes must not reset the camera');
 a.close(false);
 assert.equal(yes.findLast(x => x.cmd === 'pickActive').on, false);
 let resolveCatalog;
