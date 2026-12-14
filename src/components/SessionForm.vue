@@ -6,6 +6,7 @@ import { ref, computed, nextTick, onMounted, onUnmounted } from 'vue';
 import VirtualKeyboard from './VirtualKeyboard.vue';
 import { realSessionEnabled, loadSessionManagers, createPresentationSession, registerPresentationSession, parseSessionName } from '../api/session.js';
 
+defineProps({ privacyPolicy: { type: Object, default: null } });
 const emit = defineEmits(['close', 'enter']);
 const phone = ref(null);
 const fio = ref(null);
@@ -298,7 +299,7 @@ defineExpose({ reset, focus: () => (registration.value ? fio.value : phone.value
         </label>
       </div>
     </form>
-    <Teleport to="body"><ConsentDialog v-if="consentOpen" @close="closeConsent" /></Teleport>
+    <Teleport to="body"><ConsentDialog v-if="consentOpen" :policy="privacyPolicy" @close="closeConsent" /></Teleport>
     <p v-if="preview" class="session-credit">Дизайн и Разработка Есть Идея</p>
     <p v-if="!realSessionEnabled" class="session-demo">Демо-режим</p>
   </section>

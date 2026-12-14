@@ -18,6 +18,7 @@ function toggle(key, value) { const list = props.state.filters[key]; emit('filte
 const rangeDraft = ref({});
 watch(() => props.state.filters, () => { rangeDraft.value = {}; });
 const rangeCurrent = (key, side) => rangeDraft.value[key + side] ?? props.state.filters[key + side];
+const isRangeDisabled = key => key === 'floor' && props.state.mode === 'floors';
 function slideRange(key, side, value, commit = false) {
   const opposite = side === 'From' ? 'To' : 'From';
   const other = rangeCurrent(key, opposite) ?? bounds.value[key][side === 'From' ? 'max' : 'min'];
@@ -26,7 +27,9 @@ function slideRange(key, side, value, commit = false) {
   if (commit) emit('filter', { ...rangeDraft.value });
 }
 function rangeChange(key, side, value) {
-  const next = value === '' ? null : Number(value) * (key === 'price' ? 1000000 : 1);
+  const parsed = value === '' ? null : Number(value);
+  const rounded = parsed === null ? null : Number(parsed.toFixed(2));
+  const next = rounded === null ? null : rounded * (key === 'price' ? 1000000 : 1);
   const patch = { [key + side]: next };
   const opposite = side === 'From' ? 'To' : 'From', other = props.state.filters[key + opposite];
   if (next !== null && other !== null && (side === 'From' ? next > other : next < other)) patch[key + opposite] = next;
@@ -52,11 +55,11 @@ const roomLabel = value => value === 0 ? 'С' : `${value}К`;
         <button v-for="option in options.rooms || []" :key="option.value" :data-rooms="option.value" :aria-label="option.value === 0 ? 'Студия' : `${option.value} комнат`" :aria-pressed="state.filters.rooms.includes(option.value)" @click="toggle('rooms', option.value)"><span :class="`apt-room-dot room-${Math.min(option.value, 4)}`"></span>{{ roomLabel(option.value) }}</button>
       </div></fieldset>
       <fieldset v-if="propertyType === 'parking'"><legend>Размер</legend><div class="apt-options apt-parking-sizes"><button v-for="(option, index) in parkingSizes" :key="option.value" type="button" :disabled="!option.supported" :title="!option.supported ? 'Размер пока не поддерживается API' : undefined" :aria-pressed="state.filters.size === option.value" @click="emit('filter', {size: state.filters.size === option.value ? null : option.value})"><span :class="`apt-room-dot room-${index}`"></span>{{ option.label }}</button></div><p v-if="state.metadata && !options.size?.length" class="apt-muted">Размеры мест пока не указаны в каталоге</p></fieldset>
-      <fieldset v-for="[key,label] in rangeFields" :key="key" class="apt-range" :aria-label="label">
+      <fieldset v-for="[key,label] in rangeFields" :key="key" class="apt-range" :class="{'apt-range-disabled': isRangeDisabled(key)}" :disabled="isRangeDisabled(key)" :aria-label="label">
         <div class="apt-range-header"><span class="apt-range-label">{{ label }}</span><div class="apt-range-values"><input type="number" :aria-label="`${label}: от`" :step="key === 'floor' ? 1 : .01" :value="rangeValue(key, 'From')" :placeholder="rangeBound(key, 'min')" :style="{'--value-width': String(rangeValue(key, 'From') === '' ? rangeBound(key, 'min') : rangeValue(key, 'From')).length + 'ch'}" @change="rangeChange(key,'From',$event.target.value)"><span>—</span><input type="number" :aria-label="`${label}: до`" :step="key === 'floor' ? 1 : .01" :value="rangeValue(key, 'To')" :placeholder="rangeBound(key, 'max')" :style="{'--value-width': String(rangeValue(key, 'To') === '' ? rangeBound(key, 'max') : rangeValue(key, 'To')).length + 'ch'}" @change="rangeChange(key,'To',$event.target.value)"></div></div>
         <div v-if="bounds[key]?.min !== null && bounds[key]?.max > bounds[key]?.min" class="apt-range-sliders" :class="{'apt-range-at-end': rangeCurrent(key,'From') === bounds[key].max}">
-          <input type="range" :aria-label="`${label}: нижняя граница`" :min="bounds[key].min" :max="bounds[key].max" :step="key === 'floor' ? 1 : key === 'price' ? 1 : .1" :value="rangeCurrent(key,'From') ?? bounds[key].min" @input="slideRange(key,'From',$event.target.value)" @change="slideRange(key,'From',$event.target.value,true)">
-          <input type="range" :aria-label="`${label}: верхняя граница`" :min="bounds[key].min" :max="bounds[key].max" :step="key === 'floor' ? 1 : key === 'price' ? 1 : .1" :value="rangeCurrent(key,'To') ?? bounds[key].max" @input="slideRange(key,'To',$event.target.value)" @change="slideRange(key,'To',$event.target.value,true)">
+          <input type="range" :aria-label="`${label}: нижняя граница`" :min="bounds[key].min" :max="bounds[key].max" :step="key === 'floor' ? 1 : key === 'price' ? 10000 : .01" :value="rangeCurrent(key,'From') ?? bounds[key].min" @input="slideRange(key,'From',$event.target.value)" @change="slideRange(key,'From',$event.target.value,true)">
+          <input type="range" :aria-label="`${label}: верхняя граница`" :min="bounds[key].min" :max="bounds[key].max" :step="key === 'floor' ? 1 : key === 'price' ? 10000 : .01" :value="rangeCurrent(key,'To') ?? bounds[key].max" @input="slideRange(key,'To',$event.target.value)" @change="slideRange(key,'To',$event.target.value,true)">
         </div>
       </fieldset>
       <fieldset v-if="propertyType !== 'storage' && options.features?.length"><legend>Особенности</legend><div class="apt-features"><button v-for="option in options.features" :key="option.value" :aria-pressed="state.filters.features.includes(option.value)" @click="toggle('features', option.value)">{{ option.label }}</button></div></fieldset>

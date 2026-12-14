@@ -12,6 +12,23 @@ export function useApartments({ facadeOwner = false } = {}) {
   let metadataPromise = null;
   let facadeController, facadeGeneration = 0, facadeCatalogPromise = null;
 
+  function sectionPointId(sectionId) {
+    const option = state.metadata?.options?.section?.find(item => item.value === sectionId);
+    const viewpointId = typeof option?.facadeViewpointId === 'string' ? option.facadeViewpointId.trim() : '';
+    return /^[A-Za-z0-9_-]+$/.test(viewpointId) ? viewpointId : null;
+  }
+
+  function sectionCoordinates(sectionId) {
+    const pointId = sectionPointId(sectionId);
+    const match = pointId && /^.+_K(\d+)_S(\d+)$/i.exec(pointId);
+    if (!match) return null;
+    const corpus = Number(match[1]);
+    const section = Number(match[2]);
+    return Number.isSafeInteger(corpus) && corpus > 0 && Number.isSafeInteger(section) && section > 0
+      ? { corpus, section }
+      : null;
+  }
+
   function startFacade() {
     facadeController?.abort();
     facadeController = new AbortController();
@@ -26,6 +43,7 @@ export function useApartments({ facadeOwner = false } = {}) {
       if (entries.length !== items.length) console.warn('YesConnector: квартиры без ключа сцены или комнатности не переданы:', items.length - entries.length);
       return items;
     }).catch(error => { if (error.name !== 'AbortError') console.warn('YesConnector: не удалось загрузить каталог фасада', error); return null; });
+    sendEnvironmentCommand({ cmd: 'home' });
     sendEnvironmentCommand({ cmd: 'pickActive', on: true });
     sendEnvironmentCommand({ cmd: 'pick', view: 'facade' });
   }
@@ -42,7 +60,7 @@ export function useApartments({ facadeOwner = false } = {}) {
     for (const item of catalog) { const key = sectionKey(item); if (key) counts.set(key, 0); }
     for (const option of state.metadata?.options?.section || []) {
       const match = /^.+_K(\d+)_S(\d+)$/i.exec((option.facadeViewpointId || '').trim());
-      if (match) { const key = `${Number(match[1])}:${Number(match[2])}`; if (!counts.has(key)) counts.set(key, 0); }
+      if (match && Number(match[1]) > 0 && Number(match[2]) > 0) { const key = `${Number(match[1])}:${Number(match[2])}`; if (!counts.has(key)) counts.set(key, 0); }
     }
     for (const item of items) { const key = sectionKey(item); if (key && counts.has(key)) counts.set(key, counts.get(key) + 1); }
     if (counts.size) sendEnvironmentCommand({ cmd: 'sectionCounts', items: [...counts].map(([key, count]) => { const [corpus, section] = key.split(':').map(Number); return { corpus, section, count }; }) });
@@ -104,7 +122,7 @@ export function useApartments({ facadeOwner = false } = {}) {
     if (revision !== state.revision || !state.active) return;
     const section = state.metadata?.options?.section?.find(item => item.value === state.filters.section);
     const facadeViewpointId = typeof section?.facadeViewpointId === 'string' ? section.facadeViewpointId.trim() : '';
-    if (notify && state.propertyType === 'apartment') send('scene.apartments.query', { ...snapshot(), context: facadeViewpointId ? { facadeViewpointId, viewName: 'Overview' } : {} });
+    if (notify && state.propertyType === 'apartment' && !(facadeOwner && state.filters.section !== null)) send('scene.apartments.query', { ...snapshot(), context: facadeViewpointId ? { facadeViewpointId, viewName: 'Overview' } : {} });
     try {
       const items = await loadProperties(copy(state.filters), listController.signal, catalogRequest, state.propertyType);
       if (revision !== state.revision || !state.active) return;
@@ -159,7 +177,7 @@ export function useApartments({ facadeOwner = false } = {}) {
     for (const key of ['floor', 'area', 'price']) {
       for (const side of ['From', 'To']) {
         const value = patch[key + side];
-        if (value === null || (typeof value === 'number' && Number.isFinite(value) && (key === 'floor' ? Number.isInteger(value) && value >= -100 && value <= 1000 : value >= 0))) next[key + side] = value;
+        if (value === null || (typeof value === 'number' && Number.isFinite(value) && (key === 'floor' ? Number.isInteger(value) && value >= -100 && value <= 1000 : value >= 0))) next[key + side] = key === 'floor' || value === null ? value : Number(value.toFixed(2));
       }
       if (next[key + 'From'] !== null && next[key + 'To'] !== null && next[key + 'From'] > next[key + 'To']) return null;
     }
@@ -171,13 +189,30 @@ export function useApartments({ facadeOwner = false } = {}) {
     if (!patch || typeof patch !== 'object') return;
     const next = normalizeFilters(patch);
     if (!next || JSON.stringify(next) === JSON.stringify(state.filters)) return;
+    if (notify && facadeOwner && state.propertyType === 'apartment' && state.mode === 'facade' && next.section !== state.filters.section && next.section !== null) {
+      const pointId = sectionPointId(next.section);
+      if (pointId) sendEnvironmentCommand({ cmd: 'sectionView', pointId });
+      else console.warn('YesConnector: не удалось определить PointID секции:', next.section);
+    }
     if (next.section !== state.filters.section) state.floorView = null;
     state.filters = next; clearSelection(notify && state.propertyType === 'apartment'); await refresh(notify);
   }
-  function setMode(mode, notify = true) {
+  async function setMode(mode, notify = true) {
     if (!['facade', 'floors', 'list'].includes(mode) || mode === state.mode) return;
     state.mode = mode;
+    if (mode !== 'floors') state.floorView = null;
     if (notify) send('scene.apartments.mode', { mode });
+    if (notify && state.propertyType === 'apartment' && ['facade', 'floors'].includes(mode)) {
+      state.filters = emptyApartmentFilters();
+      clearSelection(true);
+      if (facadeOwner) {
+        sendEnvironmentCommand({ cmd: 'home' });
+        sendEnvironmentCommand({ cmd: 'pickActive', on: true });
+        sendEnvironmentCommand({ cmd: 'pick', view: mode === 'floors' ? 'top' : 'facade' });
+      }
+      await refresh(true);
+      return;
+    }
     if (mode === 'floors' && state.filters.section) {
       const available = [...new Set(state.items.map(item => item.floor).filter(Number.isInteger))].sort((a,b) => b-a);
       if (!available.includes(state.floorView)) state.floorView = available[0] ?? null;
@@ -190,6 +225,15 @@ export function useApartments({ facadeOwner = false } = {}) {
     setMode('facade');
   }
   function announceFloor() {
+    if (facadeOwner && state.propertyType === 'apartment') {
+      const location = sectionCoordinates(state.filters.section);
+      if (!location) {
+        console.warn('YesConnector: не удалось определить корпус и секцию из facadeViewpointId:', state.filters.section);
+        return;
+      }
+      sendEnvironmentCommand({ cmd: 'floor', ...location, floor: state.floorView });
+      return;
+    }
     const items = sceneItems().filter(item => item.floor === state.floorView && (!state.filters.section || item.sectionId === state.filters.section));
     send('scene.apartments.floor', { revision: state.revision, sectionId: state.filters.section, floor: state.floorView, items });
   }

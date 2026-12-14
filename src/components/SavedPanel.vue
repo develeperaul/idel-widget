@@ -9,7 +9,7 @@ import ShareQrDialog from './ShareQrDialog.vue';
 import VirtualKeyboard from './VirtualKeyboard.vue';
 import { sessionConsentUrl } from '../api/session.js';
 
-const props = defineProps({ state: { type: Object, required: true } });
+const props = defineProps({ state: { type: Object, required: true }, contentComplex: { type: Object, default: null } });
 const emit = defineEmits(['close', 'favorite', 'removeScreenshot', 'openApartment', 'retryMaterials', 'openApartments']);
 const channel = ref('');
 const email = ref('');
@@ -92,7 +92,7 @@ onUnmounted(() => { stopEmailHold(); document.removeEventListener('keydown', onK
     <footer v-if="!['loading', 'error'].includes(state.materialsStatus) && (savedCount || shotCount)" class="saved-footer"><div><button @click="openChannel('email')">Отправить по E-mail</button><button @click="openChannel('telegram')">Отправить в Telegram</button><button @click="openChannel('max')">Отправить в МАКС</button></div></footer>
   </section>
   <Teleport to="body">
-    <ShareQrDialog v-if="channel === 'telegram' || channel === 'max'" :channel="channel" @close="closeDialog" @switch="openChannel" />
+    <ShareQrDialog v-if="channel === 'telegram' || channel === 'max'" :qr-url="channel === 'telegram' ? contentComplex?.telegramQr : contentComplex?.maxQr" :channel="channel" @close="closeDialog" @switch="openChannel" />
     <div v-if="selectedScreenshot" class="saved-backdrop" @click.self="closeDialog"><section class="saved-image-dialog glass" role="dialog" aria-modal="true" aria-label="Снимок сцены"><CloseButton label="Закрыть снимок" @click="closeDialog" /><img :src="selectedScreenshot.url" :alt="screenshotName(selectedScreenshot)"></section></div>
     <div v-if="channel === 'email'" class="saved-backdrop" @click.self="closeDialog">
       <section class="saved-share-dialog glass" role="dialog" aria-modal="true" aria-label="Отправить на почту">

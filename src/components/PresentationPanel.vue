@@ -23,7 +23,7 @@ import SavedPanel from './SavedPanel.vue';
 import SessionExitButton from './SessionExitButton.vue';
 import GalleryPanel from './GalleryPanel.vue';
 import { apartmentTitle, mediaUrl, priceText } from '../api/catalog.js';
-const props = defineProps({ selectedComplexId: { type: String, default: '' }, complex: { type: Object, default: null }, panel: { type: String, default: 'full' }, group: { type: String, default: '' }, browserPanel: String, initialView: { type: String, default: '' }, preview: Boolean, endSession: Function });
+const props = defineProps({ contentComplex: { type: Object, default: null }, selectedComplexId: { type: String, default: '' }, complex: { type: Object, default: null }, panel: { type: String, default: 'full' }, group: { type: String, default: '' }, browserPanel: String, initialView: { type: String, default: '' }, preview: Boolean, endSession: Function });
 const profile = getFourBrowserProfile(props.browserPanel);
 const owns = area => !profile || profile.areas.includes(area);
 let applyingGroupState = false;
@@ -54,12 +54,9 @@ const exitError = ref('');
 const notices = ref([]);
 // The first complete snapshot is a baseline, not a series of new saves.
 const rightMaterialsReady = ref(false);
-const floorSelectorHidden = ref(false);
+const floorSelectorHidden = ref(props.group === 'left');
 watch(() => apartmentState.mode, mode => {
-  if (mode === 'floors') floorSelectorHidden.value = false;
-});
-watch(() => apartmentState.filters.section, (section, previous) => {
-  if (section !== previous) floorSelectorHidden.value = false;
+  floorSelectorHidden.value = mode !== 'floors';
 });
 const noticeTimers = new Map();
 let noticeSequence = 0;
@@ -301,7 +298,7 @@ function panWindowView(direction) {
 }
 function retryApartments() { apartments.loadMetadata().catch(() => {}); apartments.refresh(); }
 async function setLeftFilters(value) {
-  if (value && Object.prototype.hasOwnProperty.call(value, 'section')) floorSelectorHidden.value = false;
+  if (apartmentState.mode === 'floors' && value && Object.prototype.hasOwnProperty.call(value, 'section')) floorSelectorHidden.value = false;
   await apartments.setFilters(value);
 }
 function setLeftFloor(floor) {
@@ -310,12 +307,12 @@ function setLeftFloor(floor) {
 }
 function setLeftMode(mode) {
   if (mode === 'floors') floorSelectorHidden.value = false;
+  else floorSelectorHidden.value = true;
   apartments.setMode(mode);
 }
 function closeFloorSelector() {
   apartments.clearFloor();
-  apartments.setMode('facade');
-  floorSelectorHidden.value = true;
+  setLeftMode('facade');
 }
 function sendNavigationState() {
   if (!['navigation','toolbar'].includes(props.panel)) return;
@@ -466,6 +463,7 @@ function applyState(next) {
   if (state.view === 'apartments' && (props.panel === 'full' || profile)) return apartments.open(false).then(async () => {
     if (state.view !== 'apartments' || !apartmentState.active) return;
     await apartments.restore(next.apartments);
+    if (props.group === 'left' && next.apartments?.mode) floorSelectorHidden.value = next.apartments.mode !== 'floors';
     if (next.apartments && 'windowViewIndex' in next.apartments) windowViewIndex.value = apartmentState.selected && Number.isInteger(next.apartments.windowViewIndex) && next.apartments.windowViewIndex >= 1 && next.apartments.windowViewIndex <= 3 ? next.apartments.windowViewIndex : null;
   });
 }
@@ -495,7 +493,7 @@ defineExpose({setState, applyApartmentState, publishApartmentState, selectPresen
   <main ref="root" id="presentation" :class="{ 'window-active': windowViewIndex !== null }" :data-view="state.view" :inert="group !== 'center' && (apartmentState.detailsOpen || windowViewIndex !== null)" :aria-hidden="group !== 'center' && (apartmentState.detailsOpen || windowViewIndex !== null) || undefined" aria-label="Управление презентацией">
     <SessionExitButton v-if="panel === 'exit'" @exit="group === 'right' ? requestGroupExit() : send('ui.session.end')" />
     <ApartmentSceneControls v-if="(panel === 'full' || group === 'navigation') && state.view === 'apartments' && (!profile || ['navigation','center'].includes(group))" :parts="sceneParts" :pinned-sections="group === 'navigation'" :state="apartmentState" :preview="preview" :has-session="hasApartmentSession" @filter="apartments.setFilters" @property-type="apartments.setPropertyType($event, true, {keepList: true})" @floor="apartments.setFloor" @floor-close="closeFloorSelector" @select="apartments.select($event,true)" @details="listApartmentAction($event, 'details')" @favorite="toggleFavorite($event)" @tour="listApartmentAction($event, 'tour')" @window-view="listApartmentAction($event, 'window')" @close-list="apartments.closeList" @close="closeApartments" />
-    <SavedPanel v-if="owns('saved') && (panel === 'full' || panel === 'saved') && state.view === 'saved'" :state="apartmentState" @close="closeSaved" @favorite="toggleFavorite" @remove-screenshot="removeSavedScreenshot" @retry-materials="retrySavedMaterials" @open-apartment="openSavedApartment" @open-apartments="openApartmentsFromSaved" />
+    <SavedPanel :content-complex="contentComplex" v-if="owns('saved') && (panel === 'full' || panel === 'saved') && state.view === 'saved'" :state="apartmentState" @close="closeSaved" @favorite="toggleFavorite" @remove-screenshot="removeSavedScreenshot" @retry-materials="retrySavedMaterials" @open-apartment="openSavedApartment" @open-apartments="openApartmentsFromSaved" />
     <GalleryPanel v-if="owns('gallery') && (panel === 'full' || panel === 'gallery') && state.view === 'gallery'" :remote-viewer="group === 'center'" :selected-complex-id="selectedComplexId" @open-viewer="send('ui.gallery.viewer.open', $event)" @close="closeSaved" />
     <LocationPanel v-if="owns('navigation') && ['full','navigation'].includes(panel) && detailChapter && detailChapter.categories.length" :categories="detailChapter.categories" :selected-categories="state.categories" :chapters="chapterIndex.items" :chapter="state.view" :preview="panel === 'full' && preview"
       @toggle-category="toggleCategory" @select-chapter="selectChapter" />
@@ -527,7 +525,7 @@ defineExpose({setState, applyApartmentState, publishApartmentState, selectPresen
       </div>
       <div v-if="group === 'left' && state.view === 'apartments'" class="group-left-apartments apartmentLeft">
         <ApartmentFilters :state="apartmentState" @filter="setLeftFilters" @property-type="apartments.setPropertyType" @mode="setLeftMode" @retry="retryApartments" @search="openNumberSearch" />
-        <ApartmentFloors v-if="apartmentState.filters.section && !floorSelectorHidden" :state="apartmentState" @filter="setLeftFilters" @floor="setLeftFloor" @collapse="closeFloorSelector" />
+        <ApartmentFloors v-if="apartmentState.mode === 'floors' && apartmentState.filters.section && !floorSelectorHidden" :state="apartmentState" @filter="setLeftFilters" @floor="setLeftFloor" @collapse="closeFloorSelector" />
       </div>
       <div v-if="owns('description') && panel === 'full' && state.view !== 'apartments' && (!profile ? selectedProjectTarget.description?.length : suppliedDescription.description.length)" class="description-with-view">
         <ProjectDescription :target="group === 'left' ? descriptionTarget : selectedProjectTarget" :loading="presentationContent[state.view]?.loading" :error="presentationContent[state.view]?.error" @retry="loadPresentationContent(state.view)" />
