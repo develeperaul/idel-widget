@@ -21,7 +21,7 @@ export function createFourPanelRuntime(panel) {
   const root = document.documentElement;
   let frame = 0, scheduled = false, observer, mutation, previous = '', pendingKey = '', resizeTimer = 0, size = null, stopped = false, dpiScale = 1;
   const settleResize = role === 'left' || role === 'right';
-  const selectors = role === 'left' ? '.top' : role === 'navigation' ? '.location-controls, .apt-section-switcher' : role === 'right' ? '.group-right-content' : role === 'center' ? '.saved-panel, .apt-list, .gallery-panel' : '#welcome, #session-screen, .complex-selection, .apartment-details, .apt-window-view, .apt-number-dialog[open]';
+  const selectors = role === 'left' ? '.top' : role === 'navigation' ? '.location-controls, .apt-section-switcher' : role === 'right' ? '.group-right-content' : role === 'center' ? '.saved-panel, .apt-list, .gallery-panel' : '#welcome, #session-screen, .transfer-dialog, .complex-selection, .apartment-details, .apt-window-view, .apt-number-dialog[open]';
   function visible(el) {
     for (let n = el; n instanceof Element; n = n.parentElement) {
       if (n.hidden) return false;

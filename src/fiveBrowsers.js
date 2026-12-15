@@ -35,7 +35,7 @@ export function createFiveBrowserRegions(panel) {
   }
   function getRegions() {
     const width = Math.max(1, innerWidth), height = Math.max(1, innerHeight);
-    const modal = panel === 'hudOverlay' && [...document.querySelectorAll('#welcome, #session-screen, ' + modalSelector)].some(visible);
+    const modal = panel === 'hudOverlay' && [...document.querySelectorAll('#welcome, #session-screen, .transfer-dialog, ' + modalSelector)].some(visible);
     const rects = modal ? [{ x: 0, y: 0, width: 1, height: 1 }] : [...document.querySelectorAll(regionSelectors.join(','))].filter(visible).map(element => {
       const r = element.getBoundingClientRect();
       const x = Math.max(0, r.left / width), y = Math.max(0, r.top / height);

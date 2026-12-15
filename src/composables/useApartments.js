@@ -1,12 +1,12 @@
 import { reactive, ref, onUnmounted } from 'vue';
-import { send, sendEnvironmentCommand } from '../bridge.js';
-import { apiBase, catalogRequest, emptyApartmentFilters, emptyPropertyFilters, loadFacadeCatalog, loadProperties, mediaUrl } from '../api/catalog.js';
+import { send, sendEnvironmentCommand, useTourConnector } from '../bridge.js';
+import { apiBase, catalogRequestDirect, catalogRequest, emptyApartmentFilters, emptyPropertyFilters, loadFacadeCatalog, loadProperties, mediaUrl } from '../api/catalog.js';
 
 const copy = value => JSON.parse(JSON.stringify(value));
 const validId = value => Number.isSafeInteger(value) && value > 0 && value <= 4294967295;
 
 export function useApartments({ facadeOwner = false } = {}) {
-  const state = reactive({ active: false, propertyType: 'apartment', mode: 'facade', floorView: null, filters: emptyApartmentFilters(), items: [], metadata: null, loading: false, error: '', selectedId: null, selected: null, selectionLoading: false, selectionError: '', detailsOpen: false, screenshot: null, screenshots: [], capturePending: false, captureError: '', screenshotDeleteBusyId: null, screenshotDeleteError: '', favorites: [], favoriteItems: [], favoriteError: '', favoriteBusy: false, materialsStatus: null, revision: 0 });
+  const state = reactive({ guestMaterials: false, active: false, propertyType: 'apartment', mode: 'facade', floorView: null, filters: emptyApartmentFilters(), items: [], metadata: null, loading: false, error: '', selectedId: null, selected: null, selectionLoading: false, selectionError: '', detailsOpen: false, screenshot: null, screenshots: [], capturePending: false, captureError: '', screenshotDeleteBusyId: null, screenshotDeleteError: '', favorites: [], favoriteItems: [], favoriteError: '', favoriteBusy: false, materialsStatus: null, revision: 0 });
   const hasSession = ref(false);
   let sessionToken = '', profileSession = false, materialsController, listController, metadataController, detailController, captureTimer, captureSequence = 0, pendingCapture = null, readyRevision = null, resultsRevision = null, notifyResults = false;
   let metadataPromise = null;
@@ -282,8 +282,7 @@ export function useApartments({ facadeOwner = false } = {}) {
   }
   function closeDetails() { state.detailsOpen = false; send('ui.apartment.details.close', { id: state.selectedId }); }
   function beginCapture({ captureId } = {}) {
-    // Screenshots belong only to an authenticated client session.
-    if (!profileSession || !sessionToken) return false;
+    if (!sessionToken) return false;
     if (typeof captureId !== 'string' || !captureId || captureId.length > 128) return false;
     clearCapture();
     pendingCapture = { captureId, propertyId: state.selectedId }; state.capturePending = true;
@@ -310,10 +309,11 @@ export function useApartments({ facadeOwner = false } = {}) {
     return true;
   }
   function applyScreenshotUpload({ id, captureId, url } = {}) {
-    if (!profileSession || !sessionToken || !validId(id) || removedScreenshotIds.has(id) || !/^[a-zA-Z0-9_-]{1,128}$/.test(captureId || '')) return false;
+    if (!sessionToken || !validId(id) || removedScreenshotIds.has(id) || !/^[a-zA-Z0-9_-]{1,128}$/.test(captureId || '')) return false;
     const source = mediaUrl(url, true);
     if (!source) return false;
     const uploaded = new URL(source);
+    if (profileSession === uploaded.pathname.startsWith('/upload/idel-guest/')) return false;
     if (uploaded.origin !== apiBase.origin || !uploaded.pathname.startsWith('/upload/')) return false;
     const existing = state.screenshots.find(shot => shot.id === captureId || shot.serverId === id);
     const capture = pendingCapture?.captureId === captureId ? pendingCapture : null;
@@ -357,7 +357,7 @@ export function useApartments({ facadeOwner = false } = {}) {
       removeScreenshot(shot.id);
       return true;
     }
-    if (!profileSession || !sessionToken || state.materialsStatus !== 'ready' ||
+    if (!sessionToken || state.materialsStatus !== 'ready' ||
         !validId(serverId) || serverId > 2147483647 || screenshotDeleteController ||
         !state.screenshots.some(shot => shot.serverId === serverId)) return false;
 
@@ -366,7 +366,7 @@ export function useApartments({ facadeOwner = false } = {}) {
     state.screenshotDeleteBusyId = serverId;
     state.screenshotDeleteError = '';
     try {
-      await catalogRequest(`client/screenshots/${serverId}`, {
+      await catalogRequestDirect(`${profileSession ? 'client' : 'session'}/screenshots/${serverId}`, {
         token: sessionToken, method: 'DELETE', signal: controller.signal, expectedStatus: 204,
       });
       if (controller.signal.aborted) return false;
@@ -386,17 +386,20 @@ export function useApartments({ facadeOwner = false } = {}) {
   }
   const getMaterials = () => ({
     favorites: copy(state.favoriteItems), screenshots: copy(state.screenshots),
-    ...(state.materialsStatus ? { status: state.materialsStatus, favoriteBusy: state.favoriteBusy, favoriteError: state.favoriteError,
+    ...(state.materialsStatus ? { guest: state.guestMaterials, capturePending: state.capturePending, status: state.materialsStatus, favoriteBusy: state.favoriteBusy, favoriteError: state.favoriteError,
       screenshotDeleteBusyId: state.screenshotDeleteBusyId, screenshotDeleteError: state.screenshotDeleteError } : {}),
   });
   function setMaterials(materials = {}, fromProfile = false) {
     if (!materials || typeof materials !== 'object') return false;
     const status = ['loading', 'ready', 'error'].includes(materials.status) ? materials.status : null;
     if (state.materialsStatus && !status || profileSession && !fromProfile && state.materialsStatus !== 'ready') return false;
-    const acceptsFavorites = !profileSession || fromProfile;
+    if (sessionToken && !fromProfile) return false;
+    const acceptsFavorites = !sessionToken || fromProfile;
+    if (!sessionToken && typeof materials.guest === 'boolean') state.guestMaterials = materials.guest;
     if (status && acceptsFavorites) {
       state.materialsStatus = status;
-      if (!profileSession) {
+      if (!sessionToken) {
+        state.capturePending = materials.capturePending === true;
         state.favoriteBusy = materials.favoriteBusy === true;
         state.favoriteError = typeof materials.favoriteError === 'string' ? materials.favoriteError : '';
         state.screenshotDeleteBusyId = validId(materials.screenshotDeleteBusyId) ? materials.screenshotDeleteBusyId : null;
@@ -421,13 +424,13 @@ export function useApartments({ facadeOwner = false } = {}) {
     return true;
   }
   async function reloadMaterials() {
-    if (!profileSession || !sessionToken) return false;
+    if (!sessionToken) return false;
     materialsController?.abort();
     const controller = new AbortController();
     materialsController = controller;
     state.materialsStatus = 'loading';
     try {
-      const data = await catalogRequest('client/materials', { token: sessionToken, signal: controller.signal });
+      const data = await catalogRequestDirect(profileSession ? 'client/materials' : 'session/materials', { token: sessionToken, signal: controller.signal });
       if (controller.signal.aborted) return false;
       if (!Array.isArray(data?.favorites) || !Array.isArray(data?.screenshots)) throw new Error('Invalid client materials');
       setMaterials({ ...data, status: 'ready' }, true);
@@ -443,20 +446,14 @@ export function useApartments({ facadeOwner = false } = {}) {
     materialsController?.abort();
     sessionToken = typeof token === 'string' ? token : ''; hasSession.value = !!sessionToken;
     profileSession = profile && !!sessionToken;
-    if (profileSession) return reloadMaterials();
+    state.guestMaterials = !profileSession && !!sessionToken;
+    removedScreenshotIds.clear();
+    state.screenshot = null;
+    if (sessionToken) return reloadMaterials();
     state.materialsStatus = null;
-    if (!sessionToken) return;
-    const currentToken = sessionToken;
-    try {
-      const data = await catalogRequest('favorites?limit=100', { token: currentToken });
-      if (currentToken === sessionToken && !profileSession) {
-        state.favoriteItems = Array.isArray(data.items) ? data.items : [];
-        state.favorites = state.favoriteItems.filter(item => item.type === 'apartment').map(item => item.id);
-      }
-    } catch { if (currentToken === sessionToken) state.favoriteError = 'Не удалось загрузить избранное.'; }
   }
   function changeProfileFavorite({ type, id, present } = {}) {
-    if (!profileSession || !sessionToken || state.materialsStatus !== 'ready' ||
+    if (!sessionToken || state.materialsStatus !== 'ready' ||
         !['apartment', 'parking', 'storage'].includes(type) || !validId(id) || typeof present !== 'boolean') return false;
 
     const token = sessionToken;
@@ -464,18 +461,28 @@ export function useApartments({ facadeOwner = false } = {}) {
     state.favoriteError = '';
     favoritePending++;
     favoriteQueue = favoriteQueue.then(async () => {
-      if (token !== sessionToken || !profileSession) return false;
+      if (token !== sessionToken) return false;
       const isTarget = item => item.type === type && item.id === id;
       try {
         let item = state.favoriteItems.find(isTarget) || state.items.find(isTarget) ||
           (state.selected && isTarget(state.selected) ? state.selected : null);
-        if (present && !item) {
+        // BrowserSession may never have loaded the list displayed in fourCenter.
+        if (!profileSession) {
+          if (state.favoriteItems.some(isTarget) === present) return true;
+          if (present) {
+            const result = await catalogRequestDirect('favorites', { token, method: 'POST', body: { type, id } });
+            item = result?.item;
+            if (!item || !isTarget(item)) throw new Error('Invalid guest favorite');
+          } else {
+            await catalogRequestDirect(`favorites/${type}/${id}`, { token, method: 'DELETE', expectedStatus: 204 });
+          }
+        } else if (present && !item) {
           const result = await catalogRequest(`properties/${type}/${id}`, { token });
           item = result?.item;
           if (!item || !isTarget(item)) throw new Error('Invalid catalog item');
         }
         if (token !== sessionToken) return false;
-        await catalogRequest(`client/favorites/${type}/${id}`, { token, method: present ? 'PUT' : 'DELETE' });
+        if (profileSession) await catalogRequest(`client/favorites/${type}/${id}`, { token, method: present ? 'PUT' : 'DELETE' });
         if (token !== sessionToken) return false;
         state.favoriteItems = present
           ? (state.favoriteItems.some(isTarget) ? state.favoriteItems : [...state.favoriteItems, item])
@@ -495,28 +502,20 @@ export function useApartments({ facadeOwner = false } = {}) {
     const type = typeof propertyOrId === 'object' && propertyOrId ? propertyOrId.type : 'apartment';
     const propertyId = typeof propertyOrId === 'object' && propertyOrId ? propertyOrId.id : propertyOrId;
     if (!['apartment', 'parking', 'storage'].includes(type) || !validId(propertyId) || state.favoriteBusy || ['loading', 'error'].includes(state.materialsStatus)) return;
-    const property = state.items.find(item => item.type === type && item.id === propertyId) || state.favoriteItems.find(item => item.type === type && item.id === propertyId) || (state.selected?.type === type && state.selected.id === propertyId ? state.selected : null);
-    if (!property) return;
-    const id = propertyId, token = sessionToken, exists = state.favoriteItems.some(item => item.type === type && item.id === id);
-    if (profileSession) return changeProfileFavorite({ type, id, present: !exists });
-    if (!token) {
-      if (type === 'apartment') state.favorites = exists ? state.favorites.filter(value => value !== id) : [...state.favorites, id];
-      state.favoriteItems = exists ? state.favoriteItems.filter(item => item.type !== type || item.id !== id) : [...state.favoriteItems, property];
-      return;
-    }
-    state.favoriteBusy = true; state.favoriteError = '';
-    try {
-      const result = await catalogRequest(exists ? `favorites/${type}/${id}` : 'favorites', { token, method: exists ? 'DELETE' : 'POST', ...(exists ? {} : { body: { type, id } }) });
-      if (token === sessionToken) {
-        if (type === 'apartment') state.favorites = exists ? state.favorites.filter(value => value !== id) : [...state.favorites, id];
-        state.favoriteItems = exists ? state.favoriteItems.filter(item => item.type !== type || item.id !== id) : [...state.favoriteItems, result?.item || property];
-      }
-    } catch { if (token === sessionToken) state.favoriteError = 'Не удалось изменить избранное.'; }
-    finally { state.favoriteBusy = false; }
+    const id = propertyId;
+    const matches = item => item.type === type && item.id === id;
+    const exists = state.favoriteItems.some(matches);
+    if (sessionToken) return changeProfileFavorite({ type, id, present: !exists });
+    const property = state.items.find(matches) || state.favoriteItems.find(matches) ||
+      (state.selected && matches(state.selected) ? state.selected : null);
+    if (!property) return false;
+    state.favoriteItems = exists ? state.favoriteItems.filter(item => !matches(item)) : [...state.favoriteItems, property];
+    state.favorites = state.favoriteItems.filter(item => item.type === 'apartment').map(item => item.id);
+    return true;
   }
   function resetMaterials() {
     clearSelection(); state.screenshots = []; state.favorites = []; state.favoriteItems = []; state.favoriteError = '';
-    materialsController?.abort(); profileSession = false; state.materialsStatus = null;
+    materialsController?.abort(); state.guestMaterials = false; profileSession = false; state.materialsStatus = null;
     screenshotDeleteController?.abort(); screenshotDeleteController = null; removedScreenshotIds.clear();
     state.screenshotDeleteBusyId = null; state.screenshotDeleteError = '';
     favoriteQueue = Promise.resolve(); favoritePending = 0; state.favoriteBusy = false;
@@ -525,8 +524,7 @@ export function useApartments({ facadeOwner = false } = {}) {
   function requestView(kind, options = {}, item = state.selected) {
     if (!item) return false;
     const flatId = typeof item.sceneObjectKey === 'string' ? item.sceneObjectKey.trim() : '';
-    if (kind === 'tour' && window.IdelConfig?.tourYesConnector && flatId &&
-        typeof window.ue?.yes?.command === 'function') {
+    if (kind === 'tour' && flatId && useTourConnector()) {
       sendEnvironmentCommand({ cmd: 'flat', flatId, view: 'tour' });
       return true;
     }

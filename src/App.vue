@@ -197,6 +197,9 @@ async function reset({ save = true } = {}) {
     catch (error) { console.warn('IDEL: local archive failed', error); return false; }
   }
   if (session.value) send('session.ended', { savedLocally: !!archiveId, archiveId });
+  guestToken = '';
+  endTransfer();
+  retryClient = null;
   session.value = null;
   clientPhone.value = null;
   selectedComplexId.value = '';
@@ -210,7 +213,46 @@ async function reset({ save = true } = {}) {
   if (!isolated) welcome.value.focus();
   return true;
 }
+let guestToken = '';
+let retryClient = null;
+const transfer = ref('');
+function endTransfer() {
+  if (!transfer.value) return;
+  transfer.value = '';
+  if (sessionOwner) send('ui.share.login.close');
+}
+function shareLogin(channel) {
+  if (!guestToken || transfer.value || !['email','max','telegram'].includes(channel)) return false;
+  transfer.value = 'login';
+  form.value.reset();
+  if (sessionOwner) send('ui.share.login.open');
+  nextTick(() => requestAnimationFrame(() => {
+    if (transfer.value === 'login') form.value.focus();
+  }));
+  return true;
+}
+function onShareLogin(event) { shareLogin(event.detail); }
+function closeLogin() {
+  if (!transfer.value) return reset();
+  if (transfer.value === 'login') endTransfer();
+}
 async function finish(value) {
+  if (transfer.value) {
+    if (!guestToken || !value?.client?.id || !value.token || transfer.value === 'saving') return;
+    const original = guestToken;
+    retryClient = value;
+    transfer.value = 'saving';
+    try {
+      await catalogRequestDirect('session/claim', { token: value.token, method: 'POST', body: { guestToken: original }, expectedStatus: 204 });
+    } catch {
+      if (original === guestToken) transfer.value = 'failed';
+      return;
+    }
+    if (original !== guestToken) return;
+    retryClient = null;
+    endTransfer();
+  }
+  guestToken = value.mode === 'guest' ? value.token || '' : '';
   clientPhone.value = value.phone || null;
   session.value = { mode: value.mode, mock: value.mock, manager: value.manager, client: value.client?.id ? { id: value.client.id } : null };
   prefetchSessionGallery();
@@ -219,16 +261,17 @@ async function finish(value) {
   presentation.value.setState({ hidden: false });
   const snapshot = JSON.parse(JSON.stringify(session.value));
   window.dispatchEvent(new CustomEvent('idel-session', { detail: snapshot }));
-  const uploadSession = sessionOwner && !value.mock && value.mode === 'manager' && value.client?.id
+  const uploadSession = sessionOwner && !value.mock && (guestToken || value.mode === 'manager' && value.client?.id)
     && apiBase.protocol === 'https:' && /^[a-f0-9]{64}$/.test(value.token || '');
   send('session.started', snapshot, sessionOwner ? {
     sessionToken: uploadSession ? value.token : '',
-    screenshotUploadUrl: uploadSession ? new URL('client/screenshots', apiBase).href : '',
+    screenshotUploadUrl: uploadSession ? new URL(guestToken ? 'session/screenshots' : 'client/screenshots', apiBase).href : '',
   } : null);
   await nextTick();
   if (screen.value === 'presentation') presentation.value.focus();
 }
 onMounted(() => {
+  window.addEventListener('idel-share-login', onShareLogin);
   if (sessionOwner) {
     window.addEventListener('idel-cache-status', onCacheStatus);
   }
@@ -236,7 +279,7 @@ onMounted(() => {
   document.body.classList.toggle('preview', !isolated && query.get('mode') !== 'unreal');
   document.body.dataset.panel = panel;
   if (group) document.body.dataset.fourRole = group.role;
-  window.IdelWidget = { getState: () => ({ ...presentation.value.getState(), ...(group ? { panel, screen: screen.value } : {}), ...((sessionOwner || panel === 'full') && realComplexSelection ? { selectedComplexId: selectedComplexId.value } : {}) }), setState: setWidgetState, ...(sessionOwner || panel === 'full' ? { openComplexSelection } : {}), ...(sessionOwner ? { setConnectivity } : {}), applyApartmentState: value => group ? applyFourApartmentState(value) : presentation.value.applyApartmentState?.(value), publishApartmentState: () => presentation.value.publishApartmentState?.(), selectObject: value => presentation.value.selectPresentationObject(value), openNavigation: () => presentation.value.openNavigation?.() ?? false, ...(group || sessionOwner || panel === 'saved' ? { handleMessage: handleFourMessage } : {}) };
+  window.IdelWidget = { getState: () => ({ ...presentation.value.getState(), ...(group ? { panel, screen: transfer.value === 'login' ? 'session' : screen.value } : {}), ...((sessionOwner || panel === 'full') && realComplexSelection ? { selectedComplexId: selectedComplexId.value } : {}) }), setState: setWidgetState, ...(sessionOwner || panel === 'full' ? { openComplexSelection } : {}), ...(sessionOwner ? { setConnectivity } : {}), applyApartmentState: value => group ? applyFourApartmentState(value) : presentation.value.applyApartmentState?.(value), publishApartmentState: () => presentation.value.publishApartmentState?.(), selectObject: value => presentation.value.selectPresentationObject(value), openNavigation: () => presentation.value.openNavigation?.() ?? false, ...(group || sessionOwner || panel === 'saved' ? { handleMessage: handleFourMessage } : {}) };
   window.IdelLayout = { getState: layout.getState };
   window.IdelApartments = presentation.value.apartmentApi;
   window.IdelData = dataRuntime.api;
@@ -279,6 +322,10 @@ async function handleFourMessage(raw) {
   try { message = typeof raw === 'string' ? JSON.parse(raw.replace(/^IDEL:/, '')) : raw; } catch { return false; }
   if (!message || typeof message.method !== 'string') return false;
   const value = message.params || {};
+  if (message.method === 'ui.center.list') {
+    if (panel !== 'fourCenter' || value.panel !== 'fourLeft' || value.apartments?.mode !== 'list') return false;
+    return setWidgetState({ view: 'apartments', hidden: false, apartments: { ...value.apartments, detailsOpen: false } });
+  }
   if (message.method === 'ui.gallery.viewer.open' && sessionOwner) {
     if (!Array.isArray(value.items) || !value.items.length || !Number.isInteger(value.index) || value.index < 0 || value.index >= value.items.length) return false;
     galleryViewer.value = { items: value.items, index: value.index };
@@ -292,6 +339,9 @@ async function handleFourMessage(raw) {
   if (message.method === 'data.response') return dataRuntime.api.receive?.(value) ?? false;
   if (message.method === 'ui.saved.removeScreenshot') {
     return sessionOwner ? presentation.value.apartmentApi.requestScreenshotRemoval(value) : false;
+  }
+  if (message.method === 'ui.apartments.state' && value.shareLogin) {
+    return sessionOwner && ['saved','fourCenter'].includes(value.panel) && shareLogin(value.shareLogin);
   }
   if (message.method === 'ui.apartments.state' && value.favoriteChange) {
     return sessionOwner && ['saved', 'fourCenter', 'fourLeft', 'fourNavigation', 'fourRight'].includes(value.panel)
@@ -324,7 +374,7 @@ async function handleFourMessage(raw) {
   if (message.method === 'session.ended' && !sessionOwner) { presentation.value.apartmentApi.resetMaterials(); const result=setWidgetState({ view: 'home', hidden: false, categories: [], chapterTargets: {} }); if(group.role==='navigation') presentation.value.openNavigation(); return result; }
   return false;
 }
-onUnmounted(() => { complexSyncStopped = true; clearTimeout(complexSyncTimer); disposed = true; panelRuntime?.dispose(); if (group) delete window.IdelPanel; layout.dispose(); delete window.IdelLayout; window.removeEventListener('idel-cache-status',onCacheStatus); dataRuntime.dispose(); delete window.IdelData; if (window.IdelSelectScenePoint === selectScenePoint) delete window.IdelSelectScenePoint; if (window.IdelPublishPointLabels === publishPointLabels) delete window.IdelPublishPointLabels; savedGeneration++; cancelAnimationFrame(savedFrame); window.removeEventListener('resize', onSavedResize); delete document.documentElement.dataset.savedPreparing; delete window.IdelWidget; delete window.IdelSession; delete window.IdelApartments; delete document.body.dataset.panel; delete document.body.dataset.fourRole; });
+onUnmounted(() => { window.removeEventListener('idel-share-login', onShareLogin); complexSyncStopped = true; clearTimeout(complexSyncTimer); disposed = true; panelRuntime?.dispose(); if (group) delete window.IdelPanel; layout.dispose(); delete window.IdelLayout; window.removeEventListener('idel-cache-status',onCacheStatus); dataRuntime.dispose(); delete window.IdelData; if (window.IdelSelectScenePoint === selectScenePoint) delete window.IdelSelectScenePoint; if (window.IdelPublishPointLabels === publishPointLabels) delete window.IdelPublishPointLabels; savedGeneration++; cancelAnimationFrame(savedFrame); window.removeEventListener('resize', onSavedResize); delete document.documentElement.dataset.savedPreparing; delete window.IdelWidget; delete window.IdelSession; delete window.IdelApartments; delete document.body.dataset.panel; delete document.body.dataset.fourRole; });
 </script>
 
 <template>
@@ -334,7 +384,16 @@ onUnmounted(() => { complexSyncStopped = true; clearTimeout(complexSyncTimer); d
   <OfflineDialog v-if="connectivityUnavailable" server-unavailable @close="dismissConnectivity" />
   <GalleryViewer v-if="galleryViewer" :items="galleryViewer.items" :initial-index="galleryViewer.index" @close="galleryViewer = null; send('ui.gallery.viewer.close', {})" />
   <WelcomeScreen ref="welcome" :logo="welcomeLogo" :allow-fallback="!realComplexSelection" :hidden="screen !== 'welcome'" @start="start" />
-  <SessionForm ref="form" :privacy-policy="contentComplex?.privacyPolicy || null" :hidden="screen !== 'session'" @close="reset" @enter="finish" />
+  <div v-if="transfer === 'saving' || transfer === 'failed'" class="saved-backdrop transfer-dialog" role="status">
+    <section class="glass">
+      <p v-if="transfer === 'saving'">Сохраняем материалы в профиле…</p>
+      <template v-else><p>Не удалось подтвердить перенос материалов.</p>
+        <button @click="finish(retryClient)">Повторить</button>
+        <button @click="reset()">Завершить сессию</button>
+      </template>
+    </section>
+  </div>
+  <SessionForm ref="form" :upgrading="!!transfer" :class="{ 'share-login': transfer === 'login' }" :privacy-policy="contentComplex?.privacyPolicy || null" :hidden="screen !== 'session' && transfer !== 'login'" @close="closeLogin" @enter="finish" />
   <ApartmentIsolatedPanel v-if="apartmentPanel" ref="presentation" :panel="panel" />
   <PresentationPanel v-else :content-complex="contentComplex" :selected-complex-id="selectedComplexId" :key="localComplexPreview ? selectedComplexId : 'default'" ref="presentation" :complex="selectedComplex" :panel="group?.panel || panel" :group="group?.role || ''" :browser-panel="panel" :initial-view="previewView || ''" :preview="!group && query.get('mode') !== 'unreal'" :end-session="reset" :hidden="screen !== 'presentation'" />
   <aside v-if="sessionOwner && cacheStatus?.started && cacheHasErrors && (group ? ['welcome','session'].includes(screen) : screen!=='complete')" class="data-cache-status glass" role="status" aria-live="polite">

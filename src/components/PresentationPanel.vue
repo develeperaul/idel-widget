@@ -2,7 +2,7 @@
 import CloseButton from './CloseButton.vue';
 import MaterialNotice from './MaterialNotice.vue';
 import { reactive, computed, ref, watch, onUnmounted, nextTick } from 'vue';
-import { send, sendEnvironmentCommand } from '../bridge.js';
+import { send, sendEnvironmentCommand, useTourConnector } from '../bridge.js';
 import { getLayoutScale } from '../layout.js';
 import LocationPanel from './LocationPanel.vue';
 import ProjectPanel from './ProjectPanel.vue';
@@ -196,9 +196,22 @@ function action(method) {
   else send(method);
 }
 function closeApartments() { apartments.close(); windowViewIndex.value = null; state.view = 'home'; }
+function closeApartmentList() {
+  if (props.group !== 'center') return apartments.closeList();
+  // Abort list requests before the host hides this shared browser.
+  apartments.close(false);
+  // Only the left browser owns the facade. Reuse the central panel close event.
+  closeSaved();
+}
+function returnToFacade() {
+  if (props.group !== 'left' || state.view !== 'apartments' || !apartmentState.active) return false;
+  apartments.closeList();
+  return true;
+}
 function closeSaved() {
+  centerRevision++;
   if (props.group === 'center' || ['saved','gallery'].includes(props.panel)) send('ui.panel.close', { panel: props.browserPanel || props.panel, view: state.view });
-  state.view = previousView.value;
+  state.view = props.group === 'center' ? 'home' : previousView.value;
 }
 function openApartmentsFromSaved() {
   if (props.panel === 'saved' || props.group === 'center') {
@@ -233,7 +246,7 @@ async function finishSession(save) {
   else exitError.value = 'Не удалось сохранить материалы на этом устройстве. Сессия осталась открытой.';
 }
 async function openSavedApartment(id, action = 'details') {
-  if (action === 'tour' && window.IdelConfig?.tourYesConnector && typeof window.ue?.yes?.command === 'function') {
+  if (action === 'tour' && useTourConnector()) {
     const item = apartmentState.favoriteItems.find(entry => entry.type === 'apartment' && entry.id === id);
     if (typeof item?.sceneObjectKey === "string" && item.sceneObjectKey.trim()) return apartments.requestView('tour', {}, item);
   }
@@ -256,6 +269,10 @@ async function toggleFavorite(propertyOrId = apartmentState.selected?.id) {
   const after = apartmentState.favoriteItems.find(item => item.type === type && item.id === id);
   if (props.panel === 'saved' && !!before !== !!after) send('ui.saved.toggleFavorite', { type, id });
   if (!!before !== !!after) addNotice(after ? 'favorite' : 'removed', after || before);
+}
+function requestShareLogin(channel) {
+  if (hasApartmentSession.value) window.dispatchEvent(new CustomEvent('idel-share-login', { detail: channel }));
+  else send('ui.apartments.state', { panel: props.browserPanel, shareLogin: channel });
 }
 function retrySavedMaterials() {
   if (props.panel === 'saved' || props.group === 'center') {
@@ -309,10 +326,23 @@ function setLeftFloor(floor) {
   if (props.group === 'left') apartments.setMode('floors');
   apartments.setFloor(floor);
 }
+// A deliberate click is distinct from a filter refresh or a late snapshot.
+function requestCenterList() {
+  if (props.browserPanel !== 'fourLeft') return;
+  if (apartmentState.mode === 'list') {
+    send('ui.center.list', { panel: 'fourLeft', apartments: { ...apartments.snapshot(), detailsOpen: false } });
+  } else send('ui.center.leaveList', { panel: 'fourLeft' });
+}
+function setLeftType(type) {
+  const change = apartments.setPropertyType(type);
+  requestCenterList();
+  return change;
+}
 function setLeftMode(mode) {
   if (mode === 'floors') floorSelectorHidden.value = false;
   else floorSelectorHidden.value = true;
   apartments.setMode(mode);
+  requestCenterList();
 }
 function closeFloorSelector() {
   apartments.clearFloor();
@@ -464,40 +494,85 @@ function applyState(next) {
         (!next.materials.status || next.materials.status === 'ready') &&
         Array.isArray(next.materials.favorites) && Array.isArray(next.materials.screenshots)) rightMaterialsReady.value = true;
   }
-  if (state.view === 'apartments' && (props.panel === 'full' || profile)) return apartments.open(false).then(async () => {
+  if (state.view !== 'apartments' || !(props.panel === 'full' || profile)) return;
+  const opening = apartments.open(false);
+  // Render the list shell while metadata is loading.
+  if (props.group === 'center' && next.apartments?.mode === 'list') apartments.setMode('list', false);
+  return opening.then(async () => {
     if (state.view !== 'apartments' || !apartmentState.active) return;
     await apartments.restore(next.apartments);
     if (props.group === 'left' && next.apartments?.mode) floorSelectorHidden.value = next.apartments.mode !== 'floors';
     if (next.apartments && 'windowViewIndex' in next.apartments) windowViewIndex.value = apartmentState.selected && Number.isInteger(next.apartments.windowViewIndex) && next.apartments.windowViewIndex >= 1 && next.apartments.windowViewIndex <= 3 ? next.apartments.windowViewIndex : null;
   });
 }
-function setState(next) {
+let centerRevision = 0;
+const centerScreens = {
+  apartments: ['ApartmentList', '.apt-list'],
+  gallery: ['Gallery', '.gallery-panel'],
+  saved: ['Saved', '.saved-panel'],
+};
+async function signalCenterReady(view, revision) {
+  await nextTick();
+  if (revision !== centerRevision || state.hidden || state.view !== view) return;
+  const [mode, selector] = centerScreens[view];
+  const element = document.querySelector(selector);
+  if (!element || !element.getClientRects().length) return;
+  send('ui.center.ready.' + mode, { panel: 'fourCenter', view });
+}
+function setState(next, fromPacket = false) {
   if (!profile) return applyState(next);
+  const central = !fromPacket && props.group === 'center' && !!next?.view;
+  const revision = central ? ++centerRevision : 0;
+  // Explicit central navigation supersedes a pending list load. Abort before
+  // entering the queue so that metadata cannot hold the next screen hostage.
+  if (!fromPacket && props.group === 'center' && ['saved','gallery','home'].includes(next?.view)
+      && state.view === 'apartments') apartments.close(false);
   groupStateQueue = groupStateQueue.catch(() => {}).then(async () => {
+    if (central && revision !== centerRevision) return;
+    // A queued reply may arrive after an explicit panel switch or a close.
+    if (fromPacket && props.group === 'center' && state.view !== 'apartments') {
+      next = { materials: next.materials };
+    }
     applyingGroupState = true;
-    try { await applyState(next); await nextTick(); }
+    try {
+      const pending = applyState(next);
+      // The list shell mounts before the catalog request finishes.
+      if (central && Object.prototype.hasOwnProperty.call(centerScreens, next.view) &&
+          (next.view !== 'apartments' || next.apartments?.mode === 'list')) {
+        await signalCenterReady(next.view, revision);
+      }
+      await pending;
+      await nextTick();
+    }
     finally { applyingGroupState = false; }
   });
   return groupStateQueue;
 }
 function publishApartmentState() {
+  // Closing a list changes its revision. Do not echo the stale mode to the facade.
+  if (props.group === 'center' && state.view === 'home' && !apartmentState.active) return;
   if ((profile || props.browserPanel === 'session' && apartmentState.materialsStatus) && !applyingGroupState) send('ui.apartments.state', { panel: props.browserPanel, view: state.view, apartments: { ...apartments.snapshot(), windowViewIndex: windowViewIndex.value }, materials: apartments.getMaterials() });
 }
 function applyApartmentState(packet) {
   if (!profile || !getFourBrowserProfile(packet?.panel) || packet.panel === props.browserPanel || !packet.apartments) return Promise.resolve(false);
+  // A materials refresh from the session must not navigate the center browser.
+  if (props.group === 'center' && packet.panel === 'fourFullscreen' && packet.materials &&
+      (state.view !== 'apartments' || (apartmentState.mode === 'list' && packet.apartments.mode !== 'list'))) {
+    return setState({ materials: packet.materials });
+  }
   // Modal browsers must not replace the background view that will reappear
   // after closing a card. Saved also remains the return view when opening it.
   if (props.group === 'center' && state.view === 'saved' || ['left','navigation'].includes(props.group) && ['center','fullscreen'].includes(getFourBrowserProfile(packet.panel).role) && state.view !== 'apartments') return setState({ materials: packet.materials });
-  return setState({ ...(packet.view === 'apartments' ? { view: 'apartments' } : {}), apartments: packet.apartments, materials: packet.materials });
+  return setState({ ...(packet.view === 'apartments' ? { view: 'apartments' } : {}), apartments: packet.apartments, materials: packet.materials }, true);
 }
 if (profile || props.browserPanel === 'session') watch(() => JSON.stringify([apartments.snapshot(), apartments.getMaterials(), windowViewIndex.value]), publishApartmentState, { flush: 'post' });
-defineExpose({setState, applyApartmentState, publishApartmentState, selectPresentationObject, openNavigation, apartmentApi: { requestSelectedTour: id => apartmentState.selected?.id === id && apartments.requestView('tour'), select: apartments.select, details: apartments.details, toggleFavorite: apartments.toggleFavorite, changeProfileFavorite: apartments.changeProfileFavorite, removeScreenshot: apartments.removeScreenshot, requestScreenshotRemoval: apartments.requestScreenshotRemoval, setFloor: apartments.setFloor, sceneReady: apartments.sceneReady, beginCapture: apartments.beginCapture, setScreenshot: apartments.setScreenshot, applyScreenshotUpload: apartments.applyScreenshotUpload, loadScreenshot: apartments.loadScreenshot, setSessionToken: apartments.setSessionToken, reloadMaterials: apartments.reloadMaterials, setMaterials: apartments.setMaterials, resetMaterials, getMaterials: apartments.getMaterials }, getState: () => ({...state, categories: [...state.categories], chapterTargets: {...state.chapterTargets}, apartments: {...apartments.snapshot(), windowViewIndex: windowViewIndex.value}}), focus: () => root.value.querySelector('button')?.focus()});
+defineExpose({setState, applyApartmentState, publishApartmentState, selectPresentationObject, openNavigation, apartmentApi: { ...(props.group === 'left' ? { returnToFacade } : {}), requestSelectedTour: id => apartmentState.selected?.id === id && apartments.requestView('tour'), select: apartments.select, details: apartments.details, toggleFavorite: apartments.toggleFavorite, changeProfileFavorite: apartments.changeProfileFavorite, removeScreenshot: apartments.removeScreenshot, requestScreenshotRemoval: apartments.requestScreenshotRemoval, setFloor: apartments.setFloor, sceneReady: apartments.sceneReady, beginCapture: apartments.beginCapture, setScreenshot: apartments.setScreenshot, applyScreenshotUpload: apartments.applyScreenshotUpload, loadScreenshot: apartments.loadScreenshot, setSessionToken: apartments.setSessionToken, reloadMaterials: apartments.reloadMaterials, setMaterials: apartments.setMaterials, resetMaterials, getMaterials: apartments.getMaterials }, getState: () => ({...state, categories: [...state.categories], chapterTargets: {...state.chapterTargets}, apartments: {...apartments.snapshot(), windowViewIndex: windowViewIndex.value}}), focus: () => root.value.querySelector('button')?.focus()});
 </script>
 <template>
   <main ref="root" id="presentation" :class="{ 'window-active': windowViewIndex !== null }" :data-view="state.view" :inert="group !== 'center' && (apartmentState.detailsOpen || windowViewIndex !== null)" :aria-hidden="group !== 'center' && (apartmentState.detailsOpen || windowViewIndex !== null) || undefined" aria-label="Управление презентацией">
     <SessionExitButton v-if="panel === 'exit'" @exit="group === 'right' ? requestGroupExit() : send('ui.session.end')" />
-    <ApartmentSceneControls v-if="(panel === 'full' || group === 'navigation') && state.view === 'apartments' && (!profile || ['navigation','center'].includes(group))" :parts="sceneParts" :pinned-sections="group === 'navigation'" :state="apartmentState" :preview="preview" :has-session="hasApartmentSession" @filter="apartments.setFilters" @property-type="apartments.setPropertyType($event, true, {keepList: true})" @floor="apartments.setFloor" @floor-close="closeFloorSelector" @select="apartments.select($event,true)" @details="listApartmentAction($event, 'details')" @favorite="toggleFavorite($event)" @tour="listApartmentAction($event, 'tour')" @window-view="listApartmentAction($event, 'window')" @close-list="apartments.closeList" @close="closeApartments" />
-    <SavedPanel :content-complex="contentComplex" v-if="owns('saved') && (panel === 'full' || panel === 'saved') && state.view === 'saved'" :state="apartmentState" @close="closeSaved" @favorite="toggleFavorite" @remove-screenshot="removeSavedScreenshot" @retry-materials="retrySavedMaterials" @open-apartment="openSavedApartment" @open-apartments="openApartmentsFromSaved" />
+    <ApartmentSceneControls v-if="(panel === 'full' || group === 'navigation') && state.view === 'apartments' && (!profile || ['navigation','center'].includes(group))" :parts="sceneParts" :pinned-sections="group === 'navigation'" :state="apartmentState" :preview="preview" :has-session="hasApartmentSession" @filter="apartments.setFilters" @property-type="apartments.setPropertyType($event, true, {keepList: true})" @floor="apartments.setFloor" @floor-close="closeFloorSelector" @select="apartments.select($event,true)" @details="listApartmentAction($event, 'details')" @favorite="toggleFavorite($event)" @tour="listApartmentAction($event, 'tour')" @window-view="listApartmentAction($event, 'window')" @close-list="closeApartmentList" @close="closeApartments" />
+    <SavedPanel @login-for-share="requestShareLogin" :content-complex="contentComplex" v-if="owns('saved') && (panel === 'full' || panel === 'saved') && state.view === 'saved'" :state="apartmentState" @close="closeSaved" @favorite="toggleFavorite" @remove-screenshot="removeSavedScreenshot" @retry-materials="retrySavedMaterials" @open-apartment="openSavedApartment" @open-apartments="openApartmentsFromSaved" />
     <GalleryPanel v-if="owns('gallery') && (panel === 'full' || panel === 'gallery') && state.view === 'gallery'" :remote-viewer="group === 'center'" :selected-complex-id="selectedComplexId" @open-viewer="send('ui.gallery.viewer.open', $event)" @close="closeSaved" />
     <LocationPanel v-if="owns('navigation') && ['full','navigation'].includes(panel) && detailChapter && detailChapter.categories.length" :categories="detailChapter.categories" :selected-categories="state.categories" :chapters="chapterIndex.items" :chapter="state.view" :preview="panel === 'full' && preview"
       @toggle-category="toggleCategory" @select-chapter="selectChapter" />
@@ -528,7 +603,7 @@ defineExpose({setState, applyApartmentState, publishApartmentState, selectPresen
         <ApartmentFloors v-if="apartmentState.mode === 'floors' && apartmentState.filters.section" :state="apartmentState" @filter="apartments.setFilters" @floor="apartments.setFloor" @collapse="closeFloorSelector" />
       </div>
       <div v-if="group === 'left' && state.view === 'apartments'" class="group-left-apartments apartmentLeft">
-        <ApartmentFilters :state="apartmentState" @filter="setLeftFilters" @property-type="apartments.setPropertyType" @mode="setLeftMode" @retry="retryApartments" @search="openNumberSearch" />
+        <ApartmentFilters :state="apartmentState" @filter="setLeftFilters" @property-type="setLeftType" @mode="setLeftMode" @retry="retryApartments" @search="openNumberSearch" />
         <ApartmentFloors v-if="apartmentState.mode === 'floors' && apartmentState.filters.section && !floorSelectorHidden" :state="apartmentState" @filter="setLeftFilters" @floor="setLeftFloor" @collapse="closeFloorSelector" />
       </div>
       <div v-if="owns('description') && panel === 'full' && state.view !== 'apartments' && (!profile ? selectedProjectTarget.description?.length : suppliedDescription.description.length)" class="description-with-view">

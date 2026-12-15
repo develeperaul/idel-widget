@@ -5252,3 +5252,143 @@ BrowserEnvironment (а также fourLeft) запрашивает у BrowserSes
 Архив idel-widget-tour-20261214.zip запускает Идель без project. В общей копии index.html?project=idel&mode=unreal&panel=fourRight. Нужен Yes Web Browser в окне кнопки (fourRight — карточка, fourCenter — список и сохранённое, fourFullscreen — подробности, поиск, вид из окна). Геометрия прежняя.
 При tourYesConnector=true кнопка отправляет window.ue.yes.command(JSON.stringify({cmd:'flat',flatId:item.sceneObjectKey.trim(),view:'tour'})). Без ключа или моста прежний путь scene.apartment.tour {id,sceneObjectKey}. Для отдельного сохранённого в таком случае переслать ui.saved.openApartment {id,action:'tour'} в window.IdelWidget.handleMessage окна fourFullscreen для загрузки квартиры по id. Омега по умолчанию использует прежний путь.
 В Play проверить View Words → tour, точку квартиры, On Flat View, flatView с нужным ключом и фактический вход. viewState mode=tour зависит от уведомления сцены. tourExit рассылает OnTourExit, возврат камеры требует обработчика. Видимость UMG и выход не менялись. Chrome на фикстуре подтвердил карточку, сохранённое, приём пересылки и старый путь без моста в карточке. Build, npm test, panels.test.cjs и facade-yesconnector.test.mjs прошли. Play и packaged build не проверены.
+
+14.12.2026 — output/idel-widget-tour-console.zip. Идель без mode=unreal: нажать «3D-тур» у квартиры с sceneObjectKey, в консоли yes → объект {cmd:"flat",flatId:sceneObjectKey,view:"tour"}. В mode=unreal без моста сохранён старый маршрут. Build, npm test, panels.test.cjs и Chrome с фикстурами fourRight, fourCenter и пересылки fourFullscreen прошли. Play не проверен.
+# Идель · 14.12.2026 · гостевой вход перед отправкой
+
+1. На idel.yes-project.ru API уже обновлён. Повторная загрузка PHP и изменение инфоблоков не нужны. PDF использует всю карточку клиента.
+2. Остановить Play. Сохранить прежнюю папку виджета вне Content. Распаковать idel-widget-guest-2026-12-14.zip в действующую папку виджета. Для проекта из PANELS.md это D:/UE_PROJECTS/IDEL/Content/idel-widget/. index.html, session.css, build и assets должны лежать прямо в ней. Сохранить действующие URL панелей. Перезапустить редактор.
+3. Войти гостем, добавить квартиру, сделать снимок, дождаться подтверждения загрузки. Открыть «Сохранённое», нажать Telegram. Закрыть форму входа и убедиться, что подборка сохранилась. Повторить с MAX либо email.
+4. Для проверки взять тестовую карточку с двумя другими квартирами и действующим менеджером. Ввести телефон. Новый клиент проходит регистрацию с ФИО, менеджером и согласием. После входа ожидаются три квартиры, старые и новые снимки и окно выбранного канала. Проверить карточку и общий PDF. При сбое переноса повторить с тем же клиентом. Если у существующей карточки отсутствует действующий менеджер, текущий API вернёт invalid_manager.
+5. Если окно не открылось, проверить передачу ui.apartments.state с params.shareLogin из fourCenter или saved во владельца fourFullscreen или session и видимость BrowserSession поверх сохранённых. При отсутствии снимка проверить, что Unreal использует session.started.params.screenshotUploadUrl и sessionToken для гостя и обновляет их после входа. Не публиковать токены и полные логи.
+6. В браузере проверены формы и перенос на имитации API. В Play, packaged build и на реальной карточке перенос не проверен. MAX и Telegram открывают QR, отправка email по-прежнему отключена.
+
+## 14.12.2026 · guest-input · уточнение по Play
+В предыдущем ZIP пользователь подтвердил гостевые снимки и открытие окна, сообщил о неработающем вводе и избранном. Для idel-widget-guest-input-2026-12-14.zip URL прежние. BrowserSaved/fourCenter отправляет shareLogin, форма SessionForm находится в BrowserSession/fourFullscreen. Передача полного пакета в window.IdelWidget.handleMessage уже нужна для открытия. В WBP_IdelPreview использовать существующий Switch on String метода BrowserSession, схема output/guest-input/browser-session.png в корне проекта. При ui.share.login.open отключить hit testing BrowserSaved, включить и показать BrowserSession, назначить ему клавиатурный фокус. При ui.share.login.close скрыть BrowserSession и вернуть Visible для BrowserSaved. Проверка — добавить квартиру из списка, открыть Telegram, нажать 9 и крестик, повторить с MAX. Проверено в Chrome с имитацией API и пересылки пакетов, изменения UMG и Play не подтверждены.
+
+Уточнение 14.12.2026, 23:29. Предыдущую схему browser-session.png не применять. При отключении новых веток переключение BrowserSaved у пользователя восстановилось. Пока оставить их отключёнными, порядок диагностики в BLUEPRINT_REGISTRY.md. Установка нового JS для этой проверки не требуется.
+
+## 15.12.2026 · Закрытие fourCenter
+Сборка output/idel-widget-center-close-2026-12-15.zip. Поверх guest-input от 14.12 заменить build/app.js и перезапустить оба Web Browser. Существующие панели BrowserSaved (fourCenter) и BrowserEnvironment (fourLeft), размеры и URL без изменений.
+WBP_IdelPreview → On Console Message (BrowserSaved) → Timer Active Panel → HandleCloseSavedPanel. Схема output/blueprint-audit/close-list-v2.png заменяет close.png. В Inputs Search In (String) подключить оба Contains. Первый ищет "method":"ui.panel.close", False → Else → Go Tour Id. True → второй Branch по Contains "view":"apartments". Оба Use Case и Search from End выключены. Второй False → Close Event(self), True → Execute Javascript (Target BrowserEnvironment, Script Text ниже) → Set Visibility (BrowserSaved, Collapsed) → Set Center Ui Mode (None). Список обходит Close Event, Main Ui Mode остаётся Apartments. Без Sequence.
+```js
+window.IdelApartments.returnToFacade()
+```
+Возврат требует активного раздела квартир в fourLeft и использует closeList со штатным сбросом фильтров. Для повторного открытия вызвать setState с view apartments и apartments.mode list до handleMessage, как в OpenApartmentList.
+Проверить в Play оба порядка список ↔ сохранённое и галерею. Список закрывается с возвратом к фасаду, прочие основные окна закрываются без смены режима. В Chrome проверены сообщения, отдельно вызов API fourLeft и задержанные ответы. Play и сборка Unreal не проверены.
+
+По снимку 08:12:53 CloseEnvironmentContent задаёт view home и вызывает Reset Apartments Button. Поэтому закрытие списка обходит эту функцию. Схема close-list-v2.png также вложена в архив center-close-v2.
+
+15.12.2026 · center-close-v3. Список fourCenter отменяет запросы при закрытии и переходе к saved/gallery/home. После закрытия из home не публикуется устаревший mode list. Подключение Blueprint v2 сохраняется. Тест в Play — гость → список → крестик → сердце → крестик → список, проверить оба порядка и вращение камеры после каждого закрытия. Пока проверен только Chrome.
+
+## 15.12.2026 · center-v4 · предложение для WBP_IdelPreview
+Сначала заменить build/app.js и перезапустить все экземпляры виджета. Прежняя схема работает без обработки новых событий. Не ставить ожидание готовности со старым JS. В Chrome проверен fourCenter, реальный Play v4 не проверен.
+Схемы ready-v4.png и gallery-v4.png в ZIP. BeginCenter (новая функция, вход Mode типа Name) устанавливает Center Ui Mode, отключает hit test и обнуляет opacity BrowserSaved. При смене режима в начале функции снять Set Active(false) у WBP Toolbar → Button Favorites и Button Gallery. Далее активировать соответствующую кнопку в вызывающей ветке. Не вызывать CloseGalleryPanel при переключении в другое окно, она отправляет home.
+В On Console Message(BrowserSaved) сохранить существующий маршрут Timer Active Panel → обработчик закрытия → Go Tour Id → Read Method → Switch on String. От свободного Default сравнить Method с Append из префикса ui.center.ready. и Center Ui Mode (Name → String). Регистры должны совпадать. Только True восстанавливает opacity 1 и Visible. Удалить немедленный показ в трёх открывающих ветках. При отсутствии события посмотреть Method и режим, не оставлять пустой BrowserSaved Visible.
+- Gallery Request по gallery-v4.png. До JS задать Main Ui Mode Gallery, BeginCenter(Gallery), активировать Button Gallery. Target BrowserSaved, Script Text window.IdelWidget.setState({view:"gallery",hidden:false});
+- OpenSavedWithMaterials только при Main Ui Mode Saved, перед Execute Javascript вызвать BeginCenter(Saved), сохранить Append A window.IdelApartments.setMaterials( B Materials Json C );window.IdelWidget.setState({view:"saved",hidden:false}); и Set Active(true) для Favorites.
+- OpenApartmentList только в ветке fourLeft/list при Main Ui Mode Apartments, перед Execute Javascript на BrowserSaved вызвать BeginCenter(ApartmentList). Оставить существующий Append и передачу пакета fourLeft. Удалить повторные Set Center Ui Mode после JS.
+- CloseSavedPanel и CloseGalleryPanel после Collapsed сбрасывают Center Ui Mode в None. Ветка списка остаётся по close-list-v2.png. В Play проверить все шесть переходов без крестика и с ним, активность кнопок и вращение камеры после закрытия. Сигнал означает наличие элемента с геометрией в DOM, не подтверждает кадр CEF. Запоздалые сигналы другого режима отсекаются, два открытия одного режима по ID не различаются.
+
+# BrowserSaved v5 · WBP_IdelPreview · 15.12.2026
+
+Предложение для Play. Установить build/app.js v5 на все панели, перезапустить Play после подключения. Сохранить резервную копию графов перед заменой. Другие Blueprint не меняются. URL и размеры сохранить. Проверить panel=fourCenter у BrowserSaved и panel=fourLeft у BrowserEnvironment. BrowserSaved изначально Collapsed, Enabled=true, CenterUiMode и MainUiMode типа Name, исходно None. Номера относятся к узлам внутри листа.
+
+## Порядок сборки
+
+1. Лист 04. Создать две функции переключения MainUiMode. На входе в галерею получаем Gallery / Gallery, в сохранённое Saved / Saved, в список Apartments / ApartmentList. При закрытии списка сохраняется Apartments / None. После Gallery или Saved получаем None / None. Навигация без окна — Navigation / None.
+2. Лист 01. Создать SyncCenterButtons, затем заменить тело BeginCenter. Белый Then узла 5 → Sync Main From Center (self) с листа 04. Никаких дополнительных Set Main Ui Mode после BeginCenter. Пока идёт переключение, BrowserSaved прозрачен и не перехватывает мышь.
+3. Лист 03. Сначала создать CloseCenter(Return Facade: Boolean), затем подключить обработчики. Вывести старый HandleCloseSavedPanel из белой цепочки. Timer Active Panel → Go Tour Id → Read Method → существующий Switch on String. Сохранить Message на прежних розовых входах. Добавить ui.panel.close и подключить Default по схеме. Не менять data.request, ui.ready, открытие фото, детали, избранное, удаление скриншотов и передачу материалов. У строкового Append A точная строка ui.center.ready. с точкой на конце, B — CenterUiMode через To String (Name). Имена чувствительны к регистру. Только совпадение даёт opacity 1 и Visible. Это подтверждает геометрию элемента в DOM, не завершение кадра CEF.
+4. Лист 02. Подключить три входа. На листе 03 узел 24 — это тот же Switch BrowserEnvironment, что узел 1 листа 02. Добавить два case. Оставить обработку BrowserRight в OpenApartmentList. Отключить старую цепочку открытия BrowserSaved от ui.apartments.state, включая Execute Javascript с Promise.resolve, Set Center Ui Mode, opacity и Visible. Обновления фильтров передавать через JS 7 только когда CenterUiMode == ApartmentList, без BeginCenter. Сохранить основной маршрут BrowserEnvironment → OpenApartmentList → Timer Active Panel → Read Method → Switch.
+5. Gallery Request и Favorites Requested после Force Interface Visible заменить ветками 2 и 3 листа 02. Отсоединить прежние AND, PrepareSavedOpen, ручное переключение кнопок и прямой показ. В BrowserSession оставить разбор IDEL_MATERIALS: и передать JSON без префикса в OpenSavedWithMaterials. Внутри заменить проверку на CenterUiMode == Saved. Запоздалые материалы другого экрана не должны открывать Saved. Убрать старые Set Visibility/Opacity после JS. При переходе на главную или в навигацию закрыть центр через CloseCenter(false) до установки нового MainUiMode. Другие вызовы CloseEvent не удалять. Не подключать его к крестику BrowserSaved.
+6. Компилировать после сборки всех листов. Сначала проверить в Play, затем сохранить. При откате вернуть старый JS и прежние графы одновременно. Со старым JS новые события не придут.
+
+## Script Text
+
+JS 1 · BrowserSaved, Append. A
+```js
+window.IdelWidget.handleMessage(
+```
+B — выход Replace из Message BrowserEnvironment, удалить префикс IDEL: без добавления кавычек. Только case ui.center.list. C
+```js
+);
+```
+
+JS 2 · BrowserSaved
+```js
+window.IdelWidget.setState({view:"gallery",hidden:false});
+```
+
+JS 3 · BrowserSession
+```js
+(function(){
+  var api = window.IdelApartments;
+  if (!api || typeof api.getMaterials !== "function") {
+    console.error("IDEL_MATERIALS_ERROR: API not ready");
+    return;
+  }
+  console.log("IDEL_MATERIALS:" + JSON.stringify(api.getMaterials()));
+})();
+```
+
+JS 4 · BrowserSaved, Append. A
+```js
+window.IdelWidget.setState({view:"saved",hidden:false,materials:
+```
+B — вход Materials Json (String), без IDEL_MATERIALS: и без внешних кавычек. C
+```js
+});
+```
+
+JS 5 · BrowserEnvironment, только закрытие списка крестиком
+```js
+window.IdelApartments.returnToFacade();
+```
+
+JS 6 · BrowserSaved, после Collapsed
+```js
+window.IdelWidget.setState({view:"home",hidden:false});
+```
+
+JS 7 · BrowserSaved, обновление фильтров списка. Использовать прежнее условие fourLeft/list внутри OpenApartmentList и добавить CenterUiMode == ApartmentList. Append A
+```js
+(function(m){delete m.params.materials;window.IdelWidget.handleMessage(m);})(
+```
+B — JSON сообщения ui.apartments.state от fourLeft без IDEL:. C
+```js
+);
+```
+
+## Проверка
+
+Галерея → выбор квартир → Списком → крестик. Ожидается ui.center.list из BrowserEnvironment, ui.center.ready.ApartmentList из BrowserSaved, затем ui.panel.close. Должны остаться фасад и управление сценой. Проверить Saved → Gallery → список → Saved → список → Gallery → Saved и повторное нажатие активной кнопки. Проверить вложенный просмотр фото отдельно. Если не открылось, остановиться на Switch BrowserSaved и смотреть Method и CenterUiMode. Если нет IDEL_MATERIALS: проверить JS 3. При отсутствии ready автоматического показа нет, повторное нажатие Gallery или Favorites снимает ожидание. Одноимённые события разных открытий не различаются по ID. Проверено в Chrome с фикстурами, без живой авторизации, UE Play и packaged build не проверены.
+
+## 15.12.2026 · Повторное открытие списка в предыдущей схеме Unreal
+
+Пользователь подтвердил работу после замены Collapsed на Not Hit-Testable (Self & All Children) в существующем Set Visibility для BrowserSaved при закрытии списка. Эта запись относится к графу без BeginCenter. При открытии сохранена цепочка Set Render Opacity (Target BrowserSaved, 1.0) → Set Visibility (Target BrowserSaved, Visible). Проверка в Play со слов пользователя — список → закрыть → список снова отображается. Итоговое скрытие содержимого при закрытии и packaged build отдельно не проверены.
+
+### Закрытие «Сохранённого» в графе без BeginCenter
+
+В WBP_IdelPreview.CloseSavedPanel белая цепочка со снимка 12:52:23 идёт от входа функции в Set Visibility (Target BrowserSaved, Not Hit-Testable (Self & All Children)), затем в Set CenterUiMode (Name = None) и Set Active (Target WBP Toolbar → Button Favorites, Active=false). Перед правкой здесь был Collapsed и отсутствовал сброс CenterUiMode. В Play пользователь подтвердил, что после закрытия «Сохранённого» через крестик «Выбор квартир → Списком» снова показывает список. Источник — сообщение и снимки пользователя от 15.12.2026. Сохранение ассета и packaged build не подтверждены.
+
+### Закрытие списка при переключении в BrowserEnvironment
+
+Предложение для WBP_IdelPreview без BeginCenter. Схема output/blueprint-audit/close-list-on-mode.png. Добавить CloseApartmentListIfOpen без входов. Если CenterUiMode == ApartmentList, вызвать рабочий CloseSavedPanel (self) со снимка 12:52:23, затем Execute Javascript (Target BrowserSaved) со строкой `window.IdelWidget.setState({view:"home",hidden:false});`. False свободен. MainUiMode и BrowserEnvironment сохраняются.
+
+В существующем Switch on String BrowserEnvironment добавить case scene.apartments.mode, если его ещё нет. Для mode facade или floors вызвать CloseApartmentListIfOpen. На обоих Contains Search In получает сырой Message от On Console Message(BrowserEnvironment). Substring строго "mode":"facade" и "mode":"floors", Use Case и Search from End выключены. Если case уже используется, сохранить прежние узлы и выполнить новую цепочку дополнительной веткой Sequence. В ui.apartments.search.open поставить CloseApartmentListIfOpen перед прежним открытием BrowserSession. Проверить каждый из трёх переходов в Play из открытого списка, затем снова «Списком». Фасад, этажи и поиск должны открываться как прежде, центральный список должен исчезнуть. В UE не проверено. JS сборки менять не требуется.
+
+### Общая подготовка при переключении с тулбара
+
+Предложение для WBP_IdelPreview без BeginCenter. Схема output/blueprint-audit/toolbar-switch.png. Вставить вызов PrepareToolbarSwitch на ветках открытия трёх существующих событий, после ForceInterfaceVisible и проверки повторного клика, до установки нового MainUiMode. Передать Keep Apartments=false для Favorites и Gallery, true для Apartments. Внутри использовать CloseSavedPanel со снимка 12:52:23, BrowserSaved Set Render Opacity 0, Button Gallery Set Active(false), затем при MainUiMode == Apartments и !Keep Apartments вызвать CloseEnvironmentContent. Существующие непосредственные дубли вызовов в PrepareSavedOpen можно убрать после сверки, сохранив закрытие навигации и остальные узлы. Не вызывать старый CloseGalleryPanel в переходе, где он ещё устанавливает Collapsed.
+
+Для Gallery оставить Execute Javascript с view gallery (BrowserSaved), присвоить MainUiMode и CenterUiMode значение Gallery и восстановить BrowserSaved opacity 1 и Visible в цепочке открытия, включить Button Gallery. Сохранить путь Favorites → BrowserSession IDEL_MATERIALS: → OpenSavedWithMaterials и прежнее восстановление видимости. BrowserEnvironment через CloseEnvironmentContent получает view home и Reset Apartments Button. При входе в Apartments прежняя цепочка открывает фасад, при закрытии списка из левого меню действует отдельный CloseApartmentListIfOpen.
+
+Проверка в Play: квартиры со списком → сердце, галерея → сердце и сердце → галерея. При уходе из квартир закрываются список и фильтры, при смене Gallery и Saved гаснет предыдущая кнопка, повторный клик закрывает текущее окно. Compile, Play и packaged не проверены.
+
+### ApplyToolbarState (предложение для графа без BeginCenter)
+
+В WBP_IdelPreview создать ApplyToolbarState (Target self, входы Next Main и Next Center типа Name). Вызывать из существующих веток Toolbar и BrowserEnvironment до записи нового режима. По схеме output/blueprint-audit/toolbar-state.png сначала сравниваются текущее и новое состояния, закрывается прежний центр при смене CenterUiMode и сбрасывается фильтр при уходе из MainUiMode Apartments. CloseEnvironmentContent сохраняет общий BrowserEnvironment для погоды. Затем функция устанавливает обе переменные и выставляет галерею, сердце и выбор квартир по трём сравнениям на схеме.
+
+Ветки открытия передают Saved/Saved, Gallery/Gallery и Apartments/None. Ветка открытия списка передаёт Apartments/ApartmentList, а уход из списка к фасаду, этажам или поиску — Apartments/None. Закрытие основного раздела с возвратом на главную передаёт None/None. Повторный клик проверять по текущему состоянию до вызова. При закрытии списка крестиком отдельно оставить штатный returnToFacade. При переключении в другой основной раздел его не вызывать.
+
+Сохранить из прежних веток открытие JS, запрос материалов и показ BrowserSaved (Render Opacity 1 и Visible после установки содержимого). Для Gallery, если этих узлов нет, добавить восстановление opacity и Visible по той же цепочке показа, что у Saved и списка. Снять дубли Set Main/Center и Set Active только в перенесённых ветках. Из PrepareSavedOpen сохранить закрытие навигации и остальные действия, исключить повторный CloseSavedPanel после ApplyToolbarState, иначе он сбросит уже установленный CenterUiMode. Другие вызовы PrepareSavedOpen требуют сверки перед изменением тела. Логика навигации, глаза, снимков и поиска остаётся в их графах. Схема заменяет предложение PrepareToolbarSwitch для этих переходов. Compile, Play и packaged не проверены.

@@ -719,3 +719,18 @@ Runtime включает фоновую параллельную загрузк�
 Архив idel-widget-tour-20261214.zip запускает Идель без project. В общей копии index.html?project=idel&mode=unreal&panel=fourRight. Нужен Yes Web Browser в окне кнопки (fourRight — карточка, fourCenter — список и сохранённое, fourFullscreen — подробности, поиск, вид из окна). Геометрия прежняя.
 При tourYesConnector=true кнопка отправляет window.ue.yes.command(JSON.stringify({cmd:'flat',flatId:item.sceneObjectKey.trim(),view:'tour'})). Без ключа или моста прежний путь scene.apartment.tour {id,sceneObjectKey}. Для отдельного сохранённого в таком случае переслать ui.saved.openApartment {id,action:'tour'} в window.IdelWidget.handleMessage окна fourFullscreen для загрузки квартиры по id. Омега по умолчанию использует прежний путь.
 В Play проверить View Words → tour, точку квартиры, On Flat View, flatView с нужным ключом и фактический вход. viewState mode=tour зависит от уведомления сцены. tourExit рассылает OnTourExit, возврат камеры требует обработчика. Видимость UMG и выход не менялись. Chrome на фикстуре подтвердил карточку, сохранённое, приём пересылки и старый путь без моста в карточке. Build, npm test, panels.test.cjs и facade-yesconnector.test.mjs прошли. Play и packaged build не проверены.
+
+14.12.2026 — output/idel-widget-tour-console.zip. Идель без mode=unreal: нажать «3D-тур» у квартиры с sceneObjectKey, в консоли yes → объект {cmd:"flat",flatId:sceneObjectKey,view:"tour"}. В mode=unreal без моста сохранён старый маршрут. Build, npm test, panels.test.cjs и Chrome с фикстурами fourRight, fourCenter и пересылки fourFullscreen прошли. Play не проверен.
+
+## 14.12.2026 · idel-widget-guest-2026-12-14.zip
+Сборка npm run build, упаковка python3 scripts/package_unreal.py ../output/idel-widget-guest-2026-12-14.zip. Установка и проверка в конце PANELS.md. Версия разрешает серверные гостевые снимки. Передача в Unreal не подтверждена.
+
+14.12.2026 · Следующая сборка idel-widget-guest-input-2026-12-14.zip. Установка в ту же папку, см. конец PANELS.md. Сборка npm run build, проверки npm test, node panels.test.cjs, node session-api.test.cjs, node client-materials.test.cjs прошли.
+
+15.12.2026 · Сборка idel-widget-center-close-2026-12-15.zip через npm run build. Поверх guest-input достаточно build/app.js и подключения HandleCloseSavedPanel из PANELS.md. Play не проверен.
+
+15.12.2026 · output/idel-widget-center-close-v3.zip через npm run build. Поверх v2 заменить build/app.js и перезапустить виджет. См. PANELS.md.
+
+15.12.2026 · idel-widget-center-v4.zip, npm run build. Установка и схемы в конце PANELS.md.
+
+15.12.2026 · v5. npm run build, установка build/app.js вместе с четырьмя листами из output/center-v5. Подключение в конце PANELS.md.

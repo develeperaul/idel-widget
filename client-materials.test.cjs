@@ -17,6 +17,7 @@ const headers = {
   try {
     const owner = await browser.newPage();
     const saved = await browser.newPage();
+    const guestWrites = [];
     const requests = [], writes = [], screenshotDeletes = [], packets = { owner: [], saved: [] };
     const apartment = { id: 101, type: 'apartment', number: '101', apartment: { rooms: 2 } };
     let stored = true, screenshotStored = true, accountMode = 'manager';
@@ -42,6 +43,13 @@ const headers = {
               { client: { id: 42, name: 'Иван Иванов' }, manager: { id: 1, name: 'Менеджер' } } : {}),
           } } });
         }
+        if (accountMode === 'guest' && pathname.startsWith('/api/favorites')) {
+          guestWrites.push([page === owner, request.method(), pathname, request.postData(), request.headers().authorization]);
+          if (request.method() === 'DELETE') return route.fulfill({ status: 204, headers });
+          return route.fulfill({ status: 201, headers, json: { item: { ...apartment, id: 1248 } } });
+        }
+        if (pathname === '/api/session/materials') return route.fulfill({ headers, json: {favorites: [apartment], screenshots: []} });
+        if (pathname === '/api/session/claim') return route.fulfill({ status:204, headers });
         if (pathname === '/api/client/materials') {
           requests.push({ fromOwner: page === owner, authorization: request.headers().authorization });
           if (requests.length === 1) return route.fulfill({ status: 503, headers, json: { error: { code: 'materials_unavailable' } } });
@@ -89,14 +97,14 @@ const headers = {
     await owner.evaluate(retry => IdelWidget.handleMessage(retry), retry);
     await relayMaterials('ready');
 
-    await saved.locator('.saved-card').getByText(/101/).waitFor();
+    await saved.locator('.saved-apartment-card').getByText(/101/).waitFor();
     await saved.locator('.saved-shot-preview img').waitFor();
     const materials = await saved.evaluate(() => IdelApartments.getMaterials());
     assert.deepEqual(materials.screenshots[0], {
       id: 'server-17', serverId: 17, url: api + '/upload/shot.png', propertyId: null, createdAt: null,
     });
     await saved.evaluate(() => IdelWidget.setState({ materials: { favorites: [], screenshots: [] } }));
-    assert.equal(await saved.locator('.saved-card').count(), 1, 'legacy empty packets cannot erase hydrated materials');
+    assert.equal(await saved.locator('.saved-apartment-card').count(), 1, 'legacy empty packets cannot erase hydrated materials');
     await saved.getByRole('button', { name: /Удалить снимок/ }).click();
     const removal = await saved.evaluate(() => commands.find(command => command.method === 'ui.saved.removeScreenshot'));
     assert.equal(removal.params.serverId, 17);
@@ -140,18 +148,18 @@ const headers = {
       assert.ok(!JSON.stringify(message).includes(token));
       await saved.evaluate(message => IdelWidget.setState({ materials: message.params.materials }), message);
     }
-    await saved.getByRole('button', { name: /Удалить из избранного/ }).click();
+    await saved.getByRole('button', { name: /Убрать квартиру из избранного/ }).click();
     const removeFavorite = await saved.evaluate(() => commands.find(command => command.params.favoriteChange));
     assert.deepEqual(removeFavorite.params.favoriteChange, { type: 'apartment', id: 101, present: false });
-    assert.equal(await saved.locator('.saved-card').count(), 1, 'remove waits for server confirmation');
+    assert.equal(await saved.locator('.saved-apartment-card').count(), 1, 'remove waits for server confirmation');
     await owner.evaluate(cmd => IdelWidget.handleMessage(cmd), removeFavorite);
     await relayFavoriteCount(0);
-    assert.equal(await saved.locator('.saved-card').count(), 0);
+    assert.equal(await saved.locator('.saved-apartment-card').count(), 0);
     await owner.evaluate(cmd => IdelWidget.handleMessage(cmd), {
       ...removeFavorite, params: { ...removeFavorite.params, favoriteChange: { type: 'apartment', id: 101, present: true } },
     });
     await relayFavoriteCount(1);
-    assert.equal(await saved.locator('.saved-card').count(), 1);
+    assert.equal(await saved.locator('.saved-apartment-card').count(), 1);
     assert.deepEqual(writes, [[true, 'DELETE', 'Bearer ' + token, null], [true, 'PUT', 'Bearer ' + token, null]]);
     const started = packets.owner.find(packet => packet.method === 'session.started');
     assert.equal(started.params.sessionToken, token);
@@ -159,7 +167,7 @@ const headers = {
     assert.deepEqual(packets.owner.filter(packet => JSON.stringify(packet).includes(token)).map(packet => packet.method), ['session.started']);
     assert.ok(!JSON.stringify(packets.saved).includes(token));
     assert.equal(await owner.evaluate(token => JSON.stringify([commands, IdelSession.getState()]).includes(token), token), false);
-    const upload = { id: 23, captureId: 'capture-new', url: 'https://idel.yes-project.ru/upload/shot-new.png' };
+    const upload = { id: 23, captureId: 'capture-new', url: api + '/upload/shot-new.png' };
     await owner.evaluate(() => IdelApartments.beginCapture({ captureId: 'capture-new' }));
     assert.equal(await owner.evaluate(upload => IdelApartments.applyScreenshotUpload(upload), upload), true);
     assert.equal(await owner.evaluate(upload => IdelApartments.applyScreenshotUpload(upload), upload), true);
@@ -180,7 +188,7 @@ const headers = {
     await owner.locator('#phone').fill('+7 (999) 123-45-67');
     await owner.getByRole('button', { name: 'Войти', exact: true }).click();
     await relayMaterials('ready');
-    assert.equal(await saved.locator('.saved-card').count(), 1, 'favorite reappears from server on next login');
+    assert.equal(await saved.locator('.saved-apartment-card').count(), 1, 'favorite reappears from server on next login');
     assert.equal(writes.length, 2, 'relogin only reads stored favorites');
     assert.equal(await saved.locator('.saved-shot').count(), 0, 'deleted screenshot does not return after login');
     await owner.evaluate(() => IdelSession.reset({ save: false }));
@@ -188,8 +196,34 @@ const headers = {
     await owner.locator('#guest').click();
     await owner.waitForFunction(() => commands.some(packet => packet.method === 'session.started' && packet.params.mode === 'guest'));
     const guest = packets.owner.find(packet => packet.method === 'session.started' && packet.params.mode === 'guest');
-    assert.equal(guest.params.sessionToken, '');
-    assert.equal(guest.params.screenshotUploadUrl, '');
+    assert.equal(guest.params.sessionToken, token);
+    assert.equal(guest.params.screenshotUploadUrl, api + '/api/session/screenshots');
+    await owner.waitForFunction(() => IdelApartments.getMaterials().guest && IdelApartments.getMaterials().status === 'ready');
+    const change = present => owner.evaluate(present => IdelWidget.handleMessage({method:'ui.apartments.state',params:{panel:'fourCenter',favoriteChange:{type:'apartment',id:1248,present}}}),present);
+    for (const present of [true,true,false,true]) assert.equal(await change(present),true);
+    assert.deepEqual(guestWrites.map(w=>w.slice(0,3)),[[true,'POST','/api/favorites'],[true,'DELETE','/api/favorites/apartment/1248'],[true,'POST','/api/favorites']]);
+    assert.ok(guestWrites.every(w=>w[4]==='Bearer '+token));
+    assert.deepEqual(JSON.parse(guestWrites[0][3]),{type:'apartment',id:1248});
+    assert.deepEqual(await owner.evaluate(()=>IdelApartments.getMaterials().favorites.map(item=>item.id)),[101,1248]);
+    assert.equal(await owner.evaluate(() => IdelApartments.beginCapture({captureId:'guest-test'})), true);
+    assert.equal(await owner.evaluate(url => IdelApartments.applyScreenshotUpload({captureId:'guest-test',id:1,url}),api+'/upload/idel-guest/test.png'),true);
+    await saved.evaluate(m => IdelWidget.setState({view:'saved', materials:m}),await owner.evaluate(()=>IdelApartments.getMaterials()));
+    await saved.locator('.saved-footer button').filter({hasText:'Telegram'}).click({timeout:4000});
+    const login = packets.saved.findLast(p=>p.params.shareLogin);
+    await owner.evaluate(p=>IdelWidget.handleMessage(p),login);
+    await owner.waitForFunction(()=>IdelPanel.getSize().visible);
+    assert.equal(await owner.evaluate(()=>IdelWidget.getState().screen),'session');
+    await owner.locator('#keyboard button').filter({hasText:/^9$/}).click({timeout:4000});
+    assert.match(await owner.locator('#phone').inputValue(),/9/);
+    await owner.locator('#session-close').click({timeout:4000});
+    await owner.waitForFunction(()=>!IdelPanel.getSize().visible);
+    assert.deepEqual(packets.owner.filter(p=>p.method.startsWith('ui.share.login.')).map(p=>p.method),['ui.share.login.open','ui.share.login.close']);
+    await owner.evaluate(p=>IdelWidget.handleMessage(p),login);
+    await owner.locator('#phone').fill('+7 (999) 123-45-67',{timeout:4000});
+    await owner.getByRole('button',{name:'Войти',exact:true}).click();
+    await owner.waitForFunction(()=>!IdelApartments.getMaterials().guest && IdelApartments.getMaterials().status==='ready');
+    await saved.evaluate(m=>IdelWidget.setState({materials:m}),await owner.evaluate(()=>IdelApartments.getMaterials()));
+    await saved.locator('.share-qr-dialog').waitFor({timeout:4000});
     console.log('PASS client materials: authenticated read, retry, owner relay, deletion ID and session reset');
   } finally {
     await browser.close();

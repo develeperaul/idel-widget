@@ -1,7 +1,7 @@
 <script setup>
 import CloseButton from './CloseButton.vue';
 import TextField from './TextField.vue';
-import { computed, ref, nextTick, onMounted, onUnmounted } from 'vue';
+import { computed, watch, ref, nextTick, onMounted, onUnmounted } from 'vue';
 import ApartmentIcon from './ApartmentIcon.vue';
 import ApartmentListCard from './ApartmentListCard.vue';
 import SavedPropertyCard from './SavedPropertyCard.vue';
@@ -10,7 +10,7 @@ import VirtualKeyboard from './VirtualKeyboard.vue';
 import { sessionConsentUrl } from '../api/session.js';
 
 const props = defineProps({ state: { type: Object, required: true }, contentComplex: { type: Object, default: null } });
-const emit = defineEmits(['close', 'favorite', 'removeScreenshot', 'openApartment', 'retryMaterials', 'openApartments']);
+const emit = defineEmits(['loginForShare', 'close', 'favorite', 'removeScreenshot', 'openApartment', 'retryMaterials', 'openApartments']);
 const channel = ref('');
 const email = ref('');
 const emailInput = ref(null);
@@ -33,7 +33,23 @@ function screenshotName(shot) {
   const apartment = props.state.favoriteItems.find(item => item.type === 'apartment' && item.id === shot.propertyId);
   return apartment ? `Квартира №${apartment.number ?? apartment.id}` : 'Снимок сцены';
 }
-function openChannel(next) { stopEmailHold(); channel.value = next; email.value = ''; consent.value = false; }
+const waitingForUpload = computed(() => props.state.guestMaterials && (props.state.capturePending || props.state.screenshots.some(shot => !shot.serverId)));
+const shareBusy = computed(() => waitingForUpload.value || props.state.favoriteBusy || !!props.state.screenshotDeleteBusyId);
+const pendingChannel = ref('');
+watch(() => [props.state.guestMaterials, props.state.materialsStatus], ([guest, status]) => {
+  if (!guest && status === 'ready' && pendingChannel.value) {
+    const next = pendingChannel.value;
+    pendingChannel.value = '';
+    openChannel(next);
+  }
+});
+function openChannel(next) {
+  if (props.state.guestMaterials) {
+    pendingChannel.value = next;
+    emit('loginForShare', next);
+    return;
+  }
+  stopEmailHold(); channel.value = next; email.value = ''; consent.value = false; }
 function closeDialog() { stopEmailHold(); channel.value = ''; selectedScreenshot.value = null; }
 function stopEmailHold() { clearTimeout(emailHoldTimer); emailHoldTimer = null; }
 function startEmailHold() { stopEmailHold(); emailHeld = false; emailHoldTimer = setTimeout(() => { emailHeld = true; email.value = ''; nextTick(() => emailInput.value?.focus()); }, 650); }
@@ -89,7 +105,9 @@ onUnmounted(() => { stopEmailHold(); document.removeEventListener('keydown', onK
         </div>
       </section>
     </div>
-    <footer v-if="!['loading', 'error'].includes(state.materialsStatus) && (savedCount || shotCount)" class="saved-footer"><div><button @click="openChannel('email')">Отправить по E-mail</button><button @click="openChannel('telegram')">Отправить в Telegram</button><button @click="openChannel('max')">Отправить в МАКС</button></div></footer>
+    <footer v-if="!['loading', 'error'].includes(state.materialsStatus) && (savedCount || shotCount)" class="saved-footer">
+      <p v-if="waitingForUpload" role="status">Ждём загрузки снимков. Если загрузка не удалась, удалите неподтверждённый снимок и сделайте новый.</p>
+      <div><button :disabled="shareBusy" @click="openChannel('email')">Отправить по E-mail</button><button :disabled="shareBusy" @click="openChannel('telegram')">Отправить в Telegram</button><button :disabled="shareBusy" @click="openChannel('max')">Отправить в МАКС</button></div></footer>
   </section>
   <Teleport to="body">
     <ShareQrDialog v-if="channel === 'telegram' || channel === 'max'" :qr-url="channel === 'telegram' ? contentComplex?.telegramQr : contentComplex?.maxQr" :channel="channel" @close="closeDialog" @switch="openChannel" />
@@ -105,7 +123,7 @@ onUnmounted(() => { stopEmailHold(); document.removeEventListener('keydown', onK
         <VirtualKeyboard keyboard-id="share-keyboard" asset-set="0" @key="editEmail" />
         <div class="saved-email-actions">
           <button class="saved-share-submit" disabled :title="!emailValid || !consent ? 'Введите адрес и подтвердите согласие' : 'Ожидается подключение сервиса'">Отправить</button>
-          <div class="saved-share-channels"><button @click="openChannel('telegram')">Отправить через Telegram</button><button @click="openChannel('max')">Отправить через МАКС</button></div>
+          <div class="saved-share-channels"><button :disabled="shareBusy" @click="openChannel('telegram')">Отправить через Telegram</button><button :disabled="shareBusy" @click="openChannel('max')">Отправить через МАКС</button></div>
           <label class="saved-consent"><input v-model="consent" type="checkbox"><span>Я соглашаюсь на обработку моих персональных данных в соответствии с <a v-if="consentUrl" :href="consentUrl" target="_blank" rel="noopener noreferrer" @click.stop>Согласием на обработку персональных данных</a><span v-else class="saved-consent-document">Согласием на обработку персональных данных</span></span></label>
         </div>
       </section>

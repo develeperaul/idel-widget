@@ -60,3 +60,7 @@
 /* BrowserSession keeps public data alive across client sessions. */
 .data-cache-status{position:fixed;right:16px;top:16px;z-index:60;max-width:320px;padding:10px 14px;display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:12px;pointer-events:auto}
 .data-cache-status button{padding:6px 10px;font-size:12px}
+
+#session-screen.share-login,.transfer-dialog{z-index:10000;background:rgba(15,21,30,.58);pointer-events:auto}
+.transfer-dialog section{padding:32px;color:white}
+.transfer-dialog button{padding:12px 20px;margin:12px 8px 0 0;background:var(--primary);border-radius:12px;color:white}

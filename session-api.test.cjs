@@ -8,18 +8,28 @@ const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods
 const token = 'a'.repeat(64);
 const client = { id: 456, name: 'Иванов Иван Иванович' };
 const manager = { id: 123, name: 'Тестовый менеджер' };
-const sessionItem = mode => ({ token, expiresAt: '2030-01-01T00:00:00Z', mode, ...(mode === 'manager' ? { client, manager } : {}) });
+const guestToken = 'b'.repeat(64);
+const sessionItem = mode => ({ token: mode === 'guest' ? guestToken : token, expiresAt: '2030-01-01T00:00:00Z', mode, ...(mode === 'manager' ? { client, manager } : {}) });
 
 (async () => {
   const browser = await chromium.launch({ headless: true, channel: 'chrome' });
   try {
     const page = await browser.newPage();
-    const sent = [], errors = [];
+    const sent = [], errors = [], claims = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.addInitScript(() => { window.IdelConfig = { apiBaseUrl: 'https://api.example.test/api', realSession: true }; });
     await page.route('https://api.example.test/api/**', route => {
       const request = route.request(), pathname = new URL(request.url()).pathname;
       if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+      if (pathname === '/api/session/claim') {
+        claims.push([request.headers().authorization, JSON.parse(request.postData())]);
+        if (claims.length === 1) return route.fulfill({ status:503, headers:cors, json:{error:{message:'retry'}} });
+        return route.fulfill({ status: 204, headers: cors });
+      }
+      if (pathname.endsWith('/materials')) {
+        const ids = pathname.includes('/client/') ? [2, 1] : [1];
+        return route.fulfill({ json: { favorites: [], screenshots: ids.map(id => ({ id, url: 'https://api.example.test/upload/' + id + '.png' })) }, headers: cors });
+      }
       if (pathname === '/api/managers') return route.fulfill({ json: { items: [manager] }, headers: cors });
       if (pathname === '/api/session') {
         sent.push(JSON.parse(request.postData()));
@@ -62,6 +72,20 @@ const sessionItem = mode => ({ token, expiresAt: '2030-01-01T00:00:00Z', mode, .
     await page.locator('#guest').click();
     await page.locator('#presentation').waitFor({ state: 'visible' });
     assert.deepEqual(sent[3], { mode: 'guest' });
+    page.setDefaultTimeout(5000);
+    await page.evaluate(() => IdelWidget.setState({view:'saved',hidden:false}));
+    for (const name of ['Telegram','МАКС','E-mail']) {
+      await page.locator('.saved-footer button').filter({ hasText: name }).click();
+      await page.locator('#phone').waitFor();
+      assert.equal(await page.locator('#guest').count(),0);
+      if (name !== 'E-mail') await page.locator('#session-close').click();
+    }
+    await page.locator('#phone').fill('+7 (999) 123-45-67');
+    await page.getByRole('button', { name: 'Войти', exact:true }).click();
+    await page.locator('.transfer-dialog').getByText('Повторить').click();
+    await page.locator('#share-email').waitFor();
+    assert.deepEqual(claims, Array(2).fill(['Bearer ' + token, { guestToken }]));
+    assert.equal(await page.evaluate(() => IdelApartments.getMaterials().screenshots.length), 2);
     assert.deepEqual(errors, []);
     await page.close();
 

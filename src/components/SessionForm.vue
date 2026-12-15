@@ -6,7 +6,7 @@ import { ref, computed, nextTick, onMounted, onUnmounted } from 'vue';
 import VirtualKeyboard from './VirtualKeyboard.vue';
 import { realSessionEnabled, loadSessionManagers, createPresentationSession, registerPresentationSession, parseSessionName } from '../api/session.js';
 
-defineProps({ privacyPolicy: { type: Object, default: null } });
+defineProps({ upgrading: Boolean, privacyPolicy: { type: Object, default: null } });
 const emit = defineEmits(['close', 'enter']);
 const phone = ref(null);
 const fio = ref(null);
@@ -257,8 +257,9 @@ defineExpose({ reset, focus: () => (registration.value ? fio.value : phone.value
       </button>
       <CloseButton id="session-close" class="session-close" @click="close" />
       <header class="session-heading">
-        <h1>{{ registration ? 'Регистрация' : 'Вход в сессию' }}</h1>
+        <h1>{{ registration ? 'Регистрация' : upgrading ? 'Вход для отправки' : 'Вход в сессию' }}</h1>
         <p class="session-description" v-if="registration">Укажите ФИО и выберите менеджера</p>
+        <p class="session-description" v-else-if="upgrading">Введите номер телефона, чтобы сохранить квартиры и снимки в профиле.</p>
         <p class="session-description" v-else>Введите ваши данные для входа в сессию.<br>Для просмотра презентации без авторизации воспользуйтесь «Гостевым входом».</p>
       </header>
       <div class="session-fields">
@@ -292,7 +293,7 @@ defineExpose({ reset, focus: () => (registration.value ? fio.value : phone.value
       <VirtualKeyboard ref="keyboard" :asset-set="assetSet" :disabled="busy" @key="edit" />
       <div class="session-actions">
         <button type="submit" class="primary" :disabled="busy">{{ busy ? 'Вход…' : 'Войти' }}</button>
-        <button v-if="!registration" type="button" id="guest" :disabled="busy" @click="finish(true)">Гостевой вход</button>
+        <button v-if="!registration && !upgrading" type="button" id="guest" :disabled="busy" @click="finish(true)">Гостевой вход</button>
         <label v-else class="session-consent" :class="{'session-consent-invalid': invalidField === 'consent'}">
           <span class="session-consent-control"><input id="session-consent" ref="consentInput" v-model="consent" :disabled="busy" :aria-invalid="invalidField === 'consent' ? true : undefined" @change="clearError" type="checkbox" aria-describedby="session-error"><span class="session-icon session-icon-small" aria-hidden="true"><span class="session-icon-art"><img :src="`assets/session/${assetSet}-imgSquare.svg`" alt=""></span></span><span v-if="consent" class="session-consent-check" aria-hidden="true"><span class="session-icon session-icon-small"><span class="session-icon-art"><img src="assets/session/1-imgCheck.svg" alt=""></span></span></span></span>
           <span>Я соглашаюсь на обработку моих персональных данных в соответствии с <button ref="consentTrigger" type="button" class="session-consent-document" :disabled="busy" @click.stop.prevent="consentOpen = true">Согласием на обработку персональных данных</button></span>
